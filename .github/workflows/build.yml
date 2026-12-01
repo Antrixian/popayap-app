@@ -7,7 +7,14 @@ on:
     # The app's updater reads the newest release.
     tags: ['v*']
   pull_request:
+  # Actions tab, "build", "Run workflow": tick "publish" to build main and
+  # publish GitHub Release v<pubspec version>.
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a release (v + version in pubspec.yaml)'
+        type: boolean
+        default: false
 
 env:
   FLUTTER_VERSION: '3.50.1'
@@ -52,11 +59,15 @@ jobs:
           cache: true
       - name: Version
         shell: bash
+        env:
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         run: |
           base=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             v="${GITHUB_REF_NAME#v}"
             [ "$v" = "$base" ] || { echo "Tag $GITHUB_REF_NAME does not match pubspec version $base"; exit 1; }
+          elif [[ "$PUBLISH" == "true" ]]; then
+            v="$base"
           else
             v="$base-dev.$GITHUB_RUN_NUMBER"
           fi
@@ -124,11 +135,15 @@ jobs:
           cache: true
       - name: Version
         shell: bash
+        env:
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         run: |
           base=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             v="${GITHUB_REF_NAME#v}"
             [ "$v" = "$base" ] || { echo "Tag $GITHUB_REF_NAME does not match pubspec version $base"; exit 1; }
+          elif [[ "$PUBLISH" == "true" ]]; then
+            v="$base"
           else
             v="$base-dev.$GITHUB_RUN_NUMBER"
           fi
@@ -152,12 +167,19 @@ jobs:
           path: PopaYap-macos.zip
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
     needs: [windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: pubspec.yaml
+      - name: Release tag
+        run: |
+          base=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "TAG=v$base" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -168,5 +190,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/PopaYap-windows-x64.zip dist/PopaYap-macos.zip dist/SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --title "PopaYap ${GITHUB_REF_NAME#v}" --generate-notes
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists. Raise the version in pubspec.yaml to publish a new one."
+            exit 1
+          fi
+          gh release create "$TAG" dist/PopaYap-windows-x64.zip dist/PopaYap-macos.zip dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "PopaYap ${TAG#v}" --generate-notes

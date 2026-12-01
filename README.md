@@ -69,7 +69,7 @@ Code layout: `lib/core/` is the network engine (`node.dart` is the protocol, `en
 
 ## Releasing
 
-Set the version in `pubspec.yaml`, then push a tag with the same version, for example `v1.0.1`. GitHub Actions builds both apps and publishes the release with `SHA256SUMS.txt`. Installed apps find it with their update check.
+Set the version in `pubspec.yaml` (for example `1.0.1`) on `main`. Then open the Actions tab, select the "build" workflow, select "Run workflow", tick "publish" and run it. GitHub Actions builds both apps and publishes release `v1.0.1` with `SHA256SUMS.txt`. Installed apps find it with their update check. Pushing a tag `v1.0.1` does the same.
 
 ## License
 
