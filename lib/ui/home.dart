@@ -4,11 +4,13 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pasteboard/pasteboard.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/models.dart';
 import 'app_state.dart';
 import 'dialogs.dart';
+import 'paste.dart';
 import 'settings.dart';
 import 'update_ui.dart';
 
@@ -210,6 +212,39 @@ class _ChatViewState extends State<_ChatView> {
     await widget.state.sendFiles(context, [for (final f in files) f.path]);
   }
 
+  Future<void> _attachFolder() async {
+    final dir = await getDirectoryPath();
+    if (!mounted || dir == null) return;
+    await widget.state.sendFiles(context, [dir]);
+  }
+
+  /// Ctrl+V / Cmd+V: copied files and images (for example screenshots) are
+  /// sent. Text is pasted into the message field as usual.
+  Future<void> _paste() async {
+    try {
+      final files = await Pasteboard.files();
+      if (files.isNotEmpty) {
+        if (mounted) await widget.state.sendFiles(context, files);
+        return;
+      }
+      final image = await Pasteboard.image;
+      if (image != null && image.isNotEmpty) {
+        final path = await savePastedImage(image);
+        if (mounted) await widget.state.sendFiles(context, [path]);
+        return;
+      }
+    } catch (_) {}
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (text == null || text.isEmpty) return;
+    final v = _text.value;
+    final start = v.selection.isValid ? v.selection.start : v.text.length;
+    final end = v.selection.isValid ? v.selection.end : v.text.length;
+    _text.value = TextEditingValue(
+      text: v.text.replaceRange(start, end, text),
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final node = widget.state.node;
@@ -257,9 +292,14 @@ class _ChatViewState extends State<_ChatView> {
             padding: const EdgeInsets.all(8),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               IconButton(tooltip: 'Send files', icon: const Icon(Icons.attach_file), onPressed: _attach),
+              IconButton(tooltip: 'Send a folder', icon: const Icon(Icons.folder_outlined), onPressed: _attachFolder),
               Expanded(
                 child: CallbackShortcuts(
-                  bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
+                  bindings: {
+                    const SingleActivator(LogicalKeyboardKey.enter): _send,
+                    const SingleActivator(LogicalKeyboardKey.keyV, control: true): _paste,
+                    const SingleActivator(LogicalKeyboardKey.keyV, meta: true): _paste,
+                  },
                   child: TextField(
                     controller: _text,
                     focusNode: _focus,
@@ -267,7 +307,7 @@ class _ChatViewState extends State<_ChatView> {
                     minLines: 1,
                     maxLines: 6,
                     decoration: const InputDecoration(
-                      hintText: 'Message',
+                      hintText: 'Message. Paste or drop files to send them',
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),

@@ -2,19 +2,26 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/engine.dart';
 import '../core/models.dart';
 import '../core/updater.dart';
+import 'notifier.dart';
 import 'sounds.dart';
 
 /// Connects the core [Node] to the widgets.
 class AppState extends ChangeNotifier {
-  AppState(this.node, this.navigatorKey, this.sounds) {
+  AppState(this.node, this.navigatorKey, this.sounds, this.notifier) {
     sounds.enabled = node.store.getSetting('sounds') != 'off';
-    node.onEvent = (e, _) {
+    node.onEvent = (e, peerId) {
       final ev = SoundEvent.values.where((x) => x.name == e).firstOrNull;
       if (ev != null) sounds.play(ev);
+      _popup(e, peerId);
+    };
+    notifier.onOpen = (peerId) async {
+      await showWindow?.call();
+      if (node.peer(peerId) != null) select(peerId);
     };
     _sub = node.changes.listen((_) => notifyListeners());
     node.onIncomingMessage = (peerId) {
@@ -31,6 +38,62 @@ class AppState extends ChangeNotifier {
       _updateTimer = Timer.periodic(const Duration(hours: 12), (_) => checkForUpdates());
     }
   }
+
+  // ---- Notification popups ----
+
+  final Notifier notifier;
+
+  /// True when the window is visible and in front (set by main).
+  Future<bool> Function()? isWindowActive;
+
+  /// Shows and focuses the window (set by main).
+  Future<void> Function()? showWindow;
+
+  bool get popups => node.store.getSetting('popups') != 'off';
+  bool get popupText => node.store.getSetting('popupText') != 'off';
+
+  void setPopups(bool on) {
+    node.setSetting('popups', on ? 'on' : 'off');
+    notifyListeners();
+  }
+
+  void setPopupText(bool on) {
+    node.setSetting('popupText', on ? 'on' : 'off');
+    notifyListeners();
+  }
+
+  Future<void> _popup(String event, String peerId) async {
+    if (!popups || !const {'message', 'attention', 'received'}.contains(event)) return;
+    if (await (isWindowActive?.call() ?? Future.value(false))) return;
+    final peer = node.peer(peerId);
+    if (peer == null) return; // pairing requests open the window instead
+    final name = peer.info.name;
+    final incoming = node.messages(peerId).where((m) => !m.outgoing).toList();
+    String? body;
+    switch (event) {
+      case 'message':
+        final m = incoming.lastWhere((m) => m.kind == MessageKind.text, orElse: () => _none);
+        if (m == _none) return;
+        body = popupText ? (m.text ?? '') : 'New message';
+      case 'attention':
+        final last = incoming.lastWhere((m) => m.status == MessageStatus.offerPending, orElse: () => _none);
+        if (last == _none) return;
+        final batch = incoming.where((m) => m.offerId == last.offerId).toList();
+        final size = batch.fold<int>(0, (a, m) => a + (m.fileSize ?? 0));
+        body = batch.length == 1 && popupText
+            ? 'Wants to send ${batch.first.fileName} (${formatBytes(size)})'
+            : 'Wants to send ${batch.length} file(s) (${formatBytes(size)})';
+      case 'received':
+        final last = incoming.lastWhere((m) => m.status == MessageStatus.received, orElse: () => _none);
+        if (last == _none) return;
+        final n = incoming.where((m) => m.offerId == last.offerId && m.status == MessageStatus.received).length;
+        body = n == 1 && popupText ? 'Received ${last.fileName}' : 'Received $n file(s)';
+    }
+    await notifier.show(title: name, body: body!, peerId: peerId);
+  }
+
+  static final _none = ChatMessage(
+      id: '', peerId: '', outgoing: false, kind: MessageKind.text, createdAt: DateTime(2000), status: MessageStatus.sent);
 
   // ---- Updates ----
 
@@ -110,24 +173,33 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Sends files and folders in the order given. A folder sends all files
+  /// inside it (hidden files left out), and the receiver gets the same
+  /// folder structure.
   Future<void> sendFiles(BuildContext context, List<String> paths) async {
     final peerId = selectedPeerId;
     if (peerId == null || paths.isEmpty) return;
     final files = <String>[];
-    var skipped = 0;
-    for (final p in paths) {
-      if (await FileSystemEntity.isFile(p)) {
-        files.add(p);
-      } else {
-        skipped++;
+    final names = <String>[];
+    var emptyFolders = 0;
+    for (final path in paths) {
+      if (await FileSystemEntity.isFile(path)) {
+        files.add(path);
+        names.add(p.basename(path));
+      } else if (await FileSystemEntity.isDirectory(path)) {
+        final inside = await filesInFolder(path);
+        if (inside.isEmpty) emptyFolders++;
+        for (final (file, name) in inside) {
+          files.add(file);
+          names.add(name);
+        }
       }
     }
-    if (skipped > 0 && context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Skipped $skipped folder(s). Send the files inside, or zip the folder.')));
+    if (emptyFolders > 0 && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Skipped $emptyFolders empty folder(s).')));
     }
-    if (files.isNotEmpty) await node.sendFiles(peerId, files);
+    if (files.isNotEmpty) await node.sendFiles(peerId, files, names: names);
   }
 
   @override
@@ -138,4 +210,21 @@ class AppState extends ChangeNotifier {
     _updateTimer?.cancel();
     super.dispose();
   }
+}
+
+/// All files in a folder and its subfolders, sorted by path, as
+/// (full path, name for the receiver). The name starts with the folder's
+/// own name, for example "Photos/2024/a.jpg". Hidden files and folders
+/// (names starting with ".") and links are left out.
+Future<List<(String, String)>> filesInFolder(String folder) async {
+  final root = p.dirname(folder);
+  final out = <(String, String)>[];
+  await for (final e in Directory(folder).list(recursive: true, followLinks: false)) {
+    if (e is! File) continue;
+    final rel = p.relative(e.path, from: folder);
+    if (p.split(rel).any((part) => part.startsWith('.'))) continue;
+    out.add((e.path, p.split(p.relative(e.path, from: root)).join('/')));
+  }
+  out.sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
+  return out;
 }

@@ -352,5 +352,48 @@ void main() {
     expect(sanitizeFileName('CON.txt'), '_CON.txt');
     expect(sanitizeFileName('name. '), 'name');
   });
+
+  test('relative folder paths from the other device stay inside', () {
+    expect(sanitizeRelativePath('Photos/2024/a.jpg'), 'Photos/2024/a.jpg');
+    expect(sanitizeRelativePath('../../etc/passwd'), 'etc/passwd');
+    expect(sanitizeRelativePath(r'..\x\..\y.txt'), 'x/y.txt');
+    expect(sanitizeRelativePath('/abs/./CON/f?.txt'), 'abs/_CON/f_.txt');
+    expect(sanitizeRelativePath('..'), 'file');
+  });
+
+  test('a folder arrives with its structure; ".." cannot escape', () async {
+    await pair(win, mac);
+    final src = await Directory.systemTemp.createTemp('src');
+    final a = await makeFile(src, 'a.bin', 1000);
+    final b = await makeFile(src, 'b.bin', 2000);
+    final c = await makeFile(src, 'c.bin', 3000);
+    await win.node.sendFiles(mac.node.id, [a.path, b.path, c.path],
+        names: ['Trip/a.bin', 'Trip/day 2/b.bin', '../../escape.bin']);
+    await waitFor(() => win.node.messages(mac.node.id).every((m) => m.status == MessageStatus.done));
+    final base = p.join(mac.downloads.path, 'Win');
+    expect(sha(File(p.join(base, 'Trip', 'a.bin'))), sha(a));
+    expect(sha(File(p.join(base, 'Trip', 'day 2', 'b.bin'))), sha(b));
+    expect(sha(File(p.join(base, 'escape.bin'))), sha(c));
+    expect(mac.node.messages(win.node.id).map((m) => m.fileName), ['Trip/a.bin', 'Trip/day 2/b.bin', 'escape.bin']);
+    await src.delete(recursive: true);
+  });
+
+  test('auto-accept: small offers from a trusted contact go without asking', () async {
+    await pair(win, mac);
+    mac.acceptOffer = null; // nobody at the computer
+    mac.store.setSetting('autoAccept:${win.node.id}', '5000');
+    mac.events.clear(); // pairing itself asks for attention
+    final src = await Directory.systemTemp.createTemp('src');
+    final small = await makeFile(src, 'small.bin', 4000);
+    final big = await makeFile(src, 'big.bin', 6000);
+    final s1 = await win.node.sendFiles(mac.node.id, [small.path]);
+    await waitFor(() => s1.single.status == MessageStatus.done);
+    expect(mac.offers, isEmpty); // nobody was asked
+    expect(mac.events, isNot(contains('attention')));
+    final s2 = await win.node.sendFiles(mac.node.id, [big.path]);
+    await waitFor(() => mac.offers.length == 1); // over the limit: asked
+    expect(s2.single.status, isNot(MessageStatus.done));
+    await src.delete(recursive: true);
+  });
 }
 

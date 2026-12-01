@@ -504,11 +504,15 @@ class Node {
 
   /// Queues files in the given order. They are offered now, or when the
   /// peer comes online. Progress shows in the chat messages.
-  Future<List<ChatMessage>> sendFiles(String peerId, List<String> paths) async {
+  ///
+  /// [names] are the names the receiver sees. A name can hold a relative
+  /// folder path with "/" (for example "Photos/2024/a.jpg"); the receiver
+  /// then rebuilds those folders. Without [names], the file names are used.
+  Future<List<ChatMessage>> sendFiles(String peerId, List<String> paths, {List<String>? names}) async {
     final offerId = _uuid.v4();
     final msgs = <ChatMessage>[];
     var t = DateTime.now();
-    for (final path in paths) {
+    for (final (i, path) in paths.indexed) {
       final size = await File(path).length();
       final m = ChatMessage(
         id: _uuid.v4(),
@@ -517,7 +521,7 @@ class Node {
         kind: MessageKind.file,
         createdAt: t,
         status: MessageStatus.waitingOnline,
-        fileName: p.basename(path),
+        fileName: names != null && i < names.length ? names[i] : p.basename(path),
         fileSize: size,
         filePath: path,
         offerId: offerId,
@@ -877,6 +881,10 @@ class Node {
     return o;
   }
 
+  /// Bytes up to which offers from this contact are accepted without
+  /// asking. 0 means always ask (the default).
+  int autoAcceptLimit(String peerId) => int.tryParse(store.getSetting('autoAccept:$peerId') ?? '') ?? 0;
+
   Directory _folderFor(PairedPeer peer) =>
       Directory(p.join(downloadDir().path, sanitizeFileName(peer.info.name)));
 
@@ -1036,7 +1044,7 @@ class Node {
         kind: MessageKind.file,
         createdAt: t,
         status: MessageStatus.offerPending,
-        fileName: sanitizeFileName(f.name),
+        fileName: sanitizeRelativePath(f.name),
         fileSize: f.size,
         offerId: offerId,
       );
@@ -1045,6 +1053,12 @@ class Node {
     }
     final first = store.message(files.first.fileId);
     if (first != null) onIncomingMessage?.call(first);
+    // Trusted contact: accept without asking when the batch is small enough.
+    final limit = autoAcceptLimit(peer.id);
+    if (limit > 0 && total <= limit && await acceptOffer(offerId) == null) {
+      _notify(now: true);
+      return _json(req.response, 200, {'accepted': true});
+    }
     onEvent?.call('attention', peer.id);
     onOfferPending?.call(IncomingOffer(offerId: offerId, from: peer, files: files, freeBytes: free));
     _notify(now: true);
@@ -1177,7 +1191,10 @@ class Node {
       onEvent?.call('error', peer.id);
       return _json(req.response, 200, {'ok': false});
     }
-    final target = await uniquePath(o.dir.path, sanitizeFileName(f.file.name));
+    final rel = sanitizeRelativePath(f.file.name).split('/');
+    final folder = p.joinAll([o.dir.path, ...rel.take(rel.length - 1)]);
+    await Directory(folder).create(recursive: true);
+    final target = await uniquePath(folder, rel.last);
     await part.rename(target);
     f.complete = true;
     f.message.filePath = target;
@@ -1335,6 +1352,17 @@ String sanitizeFileName(String name) {
   if (reserved.contains(stem)) n = '_$n';
   if (n.isEmpty || n.startsWith('.popayap-')) n = 'file$n';
   return n.length > 200 ? n.substring(n.length - 200) : n;
+}
+
+/// Makes a relative path from another device safe: each folder and file
+/// name is cleaned, and "..", "." and empty parts are removed, so a file
+/// can never land outside the download folder. Uses "/" between parts.
+String sanitizeRelativePath(String path) {
+  final parts = [
+    for (final seg in path.split(RegExp(r'[\\/]')))
+      if (seg.trim().isNotEmpty && seg != '.' && seg != '..') sanitizeFileName(seg),
+  ];
+  return parts.isEmpty ? 'file' : parts.join('/');
 }
 
 /// "a.txt", then "a (1).txt", "a (2).txt" and so on.

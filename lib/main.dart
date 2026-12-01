@@ -11,6 +11,7 @@ import 'ui/autostart.dart';
 import 'ui/desktop_shell.dart';
 import 'ui/dialogs.dart';
 import 'ui/home.dart';
+import 'ui/notifier.dart';
 import 'ui/sounds.dart';
 
 /// Held open for the life of the app. (A local variable could be garbage
@@ -58,7 +59,11 @@ Future<void> main(List<String> args) async {
     ));
     return;
   }
-  final state = AppState(engine, navigatorKey, await SoundPlayer.load());
+  final notifier = Notifier();
+  await notifier.init();
+  final state = AppState(engine, navigatorKey, await SoundPlayer.load(), notifier);
+  state.isWindowActive = shell.isActive;
+  state.showWindow = shell.show;
   shell.onQuit = engine.shutdown;
   state.quitApp = shell.quit;
   shell.beforeHide = () => _closeHintOnce(state);
@@ -77,8 +82,10 @@ Future<void> main(List<String> args) async {
   }
 
   engine.onPairRequest = (r) async {
+    // The window may be hidden in the tray. Pairing needs the user.
+    await shell.show();
     final ctx = navigatorKey.currentContext;
-    if (ctx == null) return false;
+    if (ctx == null || !ctx.mounted) return false;
     return showIncomingPairDialog(ctx, r);
   };
 

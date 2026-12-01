@@ -63,6 +63,15 @@ class DesktopShell with TrayListener, WindowListener {
     );
   }
 
+  /// True when the window is visible and has focus.
+  Future<bool> isActive() async {
+    try {
+      return await windowManager.isVisible() && await windowManager.isFocused();
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> show() async {
     await windowManager.show();
     if (await windowManager.isMinimized()) await windowManager.restore();
