@@ -23,6 +23,20 @@ class _SettingsDialog extends StatefulWidget {
 }
 
 class _SettingsDialogState extends State<_SettingsDialog> {
+  static const _mb = 1024 * 1024;
+  static const _autoAcceptChoices = [
+    (0, 'Never (always ask)'),
+    (10 * _mb, 'Up to 10 MB'),
+    (100 * _mb, 'Up to 100 MB'),
+    (1024 * _mb, 'Up to 1 GB'),
+    (1 << 50, 'Any size'),
+  ];
+
+  int _autoAcceptValue(String peerId) {
+    final v = int.tryParse(widget.state.node.store.getSetting('autoAccept:$peerId') ?? '') ?? 0;
+    return _autoAcceptChoices.any((c) => c.$1 == v) ? v : 0;
+  }
+
   late final _name = TextEditingController(text: widget.state.node.name);
   bool? _autostart;
   bool _checking = false;
@@ -144,7 +158,21 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: Text(p.info.name),
-                  subtitle: Text('ID ${p.id.substring(0, 8)}'),
+                  subtitle: Row(children: [
+                    const Text('Accept files without asking: '),
+                    DropdownButton<int>(
+                      isDense: true,
+                      value: _autoAcceptValue(p.id),
+                      items: [
+                        for (final (bytes, label) in _autoAcceptChoices)
+                          DropdownMenuItem(value: bytes, child: Text(label)),
+                      ],
+                      onChanged: (v) async {
+                        await node.setSetting('autoAccept:${p.id}', '${v ?? 0}');
+                        setState(() {});
+                      },
+                    ),
+                  ]),
                   trailing: TextButton(
                     onPressed: () async {
                       final ok = await showDialog<bool>(

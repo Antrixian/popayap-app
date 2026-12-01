@@ -219,8 +219,8 @@ class EngineClient {
   Future<void> sendText(String peerId, String text) =>
       _call('sendText', {'peerId': peerId, 'text': text});
   Future<void> retryText(String messageId) => _call('retryText', {'id': messageId});
-  Future<void> sendFiles(String peerId, List<String> paths) =>
-      _call('sendFiles', {'peerId': peerId, 'paths': paths});
+  Future<void> sendFiles(String peerId, List<String> paths, {List<String>? names}) =>
+      _call('sendFiles', {'peerId': peerId, 'paths': paths, 'names': names});
   Future<void> cancelOffer(String offerId) => _call('cancelOffer', {'offerId': offerId});
 
   /// Returns null on success, or a message for the user.
@@ -353,7 +353,8 @@ Future<void> _engineMain(List<Object> args) async {
             }
           }
         case 'sendFiles':
-          await node.sendFiles(a['peerId'] as String, (a['paths'] as List).cast());
+          await node.sendFiles(a['peerId'] as String, (a['paths'] as List).cast(),
+              names: (a['names'] as List?)?.cast());
         case 'cancelOffer':
           await node.cancelOffer(a['offerId'] as String);
         case 'acceptOffer':
