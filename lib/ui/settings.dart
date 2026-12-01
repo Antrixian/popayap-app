@@ -122,6 +122,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           if (mounted) setState(() => _autostart = now);
                         },
                 ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Notification popups'),
+                subtitle: const Text('When PopaYap is in the background'),
+                value: widget.state.popups,
+                onChanged: (v) => setState(() => widget.state.setPopups(v)),
+              ),
+              if (widget.state.popups)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Show message text and file names in popups'),
+                  value: widget.state.popupText,
+                  onChanged: (v) => setState(() => widget.state.setPopupText(v)),
+                ),
               const SizedBox(height: 8),
               const Text('Paired devices'),
               if (peers.isEmpty) const Text('None'),

@@ -6,15 +6,21 @@ import 'package:material_ui/material_ui.dart';
 import '../core/engine.dart';
 import '../core/models.dart';
 import '../core/updater.dart';
+import 'notifier.dart';
 import 'sounds.dart';
 
 /// Connects the core [Node] to the widgets.
 class AppState extends ChangeNotifier {
-  AppState(this.node, this.navigatorKey, this.sounds) {
+  AppState(this.node, this.navigatorKey, this.sounds, this.notifier) {
     sounds.enabled = node.store.getSetting('sounds') != 'off';
-    node.onEvent = (e, _) {
+    node.onEvent = (e, peerId) {
       final ev = SoundEvent.values.where((x) => x.name == e).firstOrNull;
       if (ev != null) sounds.play(ev);
+      _popup(e, peerId);
+    };
+    notifier.onOpen = (peerId) async {
+      await showWindow?.call();
+      if (node.peer(peerId) != null) select(peerId);
     };
     _sub = node.changes.listen((_) => notifyListeners());
     node.onIncomingMessage = (peerId) {
@@ -31,6 +37,62 @@ class AppState extends ChangeNotifier {
       _updateTimer = Timer.periodic(const Duration(hours: 12), (_) => checkForUpdates());
     }
   }
+
+  // ---- Notification popups ----
+
+  final Notifier notifier;
+
+  /// True when the window is visible and in front (set by main).
+  Future<bool> Function()? isWindowActive;
+
+  /// Shows and focuses the window (set by main).
+  Future<void> Function()? showWindow;
+
+  bool get popups => node.store.getSetting('popups') != 'off';
+  bool get popupText => node.store.getSetting('popupText') != 'off';
+
+  void setPopups(bool on) {
+    node.setSetting('popups', on ? 'on' : 'off');
+    notifyListeners();
+  }
+
+  void setPopupText(bool on) {
+    node.setSetting('popupText', on ? 'on' : 'off');
+    notifyListeners();
+  }
+
+  Future<void> _popup(String event, String peerId) async {
+    if (!popups || !const {'message', 'attention', 'received'}.contains(event)) return;
+    if (await (isWindowActive?.call() ?? Future.value(false))) return;
+    final peer = node.peer(peerId);
+    if (peer == null) return; // pairing requests open the window instead
+    final name = peer.info.name;
+    final incoming = node.messages(peerId).where((m) => !m.outgoing).toList();
+    String? body;
+    switch (event) {
+      case 'message':
+        final m = incoming.lastWhere((m) => m.kind == MessageKind.text, orElse: () => _none);
+        if (m == _none) return;
+        body = popupText ? (m.text ?? '') : 'New message';
+      case 'attention':
+        final last = incoming.lastWhere((m) => m.status == MessageStatus.offerPending, orElse: () => _none);
+        if (last == _none) return;
+        final batch = incoming.where((m) => m.offerId == last.offerId).toList();
+        final size = batch.fold<int>(0, (a, m) => a + (m.fileSize ?? 0));
+        body = batch.length == 1 && popupText
+            ? 'Wants to send ${batch.first.fileName} (${formatBytes(size)})'
+            : 'Wants to send ${batch.length} file(s) (${formatBytes(size)})';
+      case 'received':
+        final last = incoming.lastWhere((m) => m.status == MessageStatus.received, orElse: () => _none);
+        if (last == _none) return;
+        final n = incoming.where((m) => m.offerId == last.offerId && m.status == MessageStatus.received).length;
+        body = n == 1 && popupText ? 'Received ${last.fileName}' : 'Received $n file(s)';
+    }
+    await notifier.show(title: name, body: body!, peerId: peerId);
+  }
+
+  static final _none = ChatMessage(
+      id: '', peerId: '', outgoing: false, kind: MessageKind.text, createdAt: DateTime(2000), status: MessageStatus.sent);
 
   // ---- Updates ----
 
