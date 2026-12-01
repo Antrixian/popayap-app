@@ -1,0 +1,172 @@
+name: build
+
+on:
+  push:
+    branches: ['**']
+    # A tag like v1.2.0 builds the app and publishes a GitHub Release.
+    # The app's updater reads the newest release.
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      # Retry only when the sqlite3 hook cannot download its library
+      # (GitHub release downloads sometimes fail, seen: HTTP 618).
+      # A real test failure fails the job at once.
+      - name: Test
+        run: |
+          for i in 1 2 3; do
+            set +e
+            flutter test 2>&1 | tee test.log
+            code=${PIPESTATUS[0]}
+            set -e
+            [ $code -eq 0 ] && exit 0
+            grep -q "Building native assets failed" test.log || exit $code
+            echo "SQLite download failed (attempt $i); retrying in 20 s"; sleep 20
+          done
+          exit 1
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Version
+        shell: bash
+        run: |
+          base=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF_NAME#v}"
+            [ "$v" = "$base" ] || { echo "Tag $GITHUB_REF_NAME does not match pubspec version $base"; exit 1; }
+          else
+            v="$base-dev.$GITHUB_RUN_NUMBER"
+          fi
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          echo "BUILD_NAME=$base" >> "$GITHUB_ENV"
+          echo "Version $v"
+      # The sqlite3 build hook downloads a prebuilt library from GitHub
+      # releases. That download can fail for a moment (seen: HTTP 618
+      # jwt:expired), so try up to 3 times.
+      - name: Build
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            flutter build windows --release --build-name="$BUILD_NAME" --dart-define=POPAYAP_VERSION="$APP_VERSION" && exit 0
+            echo "Build attempt $i failed; retrying in 20 s"; sleep 20
+          done
+          exit 1
+      - name: Add the Visual C++ runtime so the app runs on a fresh Windows 10
+        shell: pwsh
+        run: |
+          $out = "build/windows/x64/runner/Release"
+          foreach ($dll in "msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll") {
+            Copy-Item "$env:WINDIR/System32/$dll" $out
+          }
+          Compress-Archive -Path "$out/*" -DestinationPath PopaYap-windows-x64.zip
+      # Run the in-app updater's install script against a copy of the app,
+      # so a broken script fails here and not on a user's computer.
+      - name: Test the Windows update script
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'installed'
+          New-Item -ItemType Directory $dest | Out-Null
+          'old' | Out-File (Join-Path $dest 'popayap.exe')
+          'stale' | Out-File (Join-Path $dest 'keep.txt')
+          $script = Join-Path $env:RUNNER_TEMP 'update.ps1'
+          $src = Get-Content lib/core/updater.dart -Raw
+          if ($src -notmatch "(?s)windowsScript = r'''(.*?)''';") { throw 'script not found' }
+          $Matches[1] | Out-File $script -Encoding utf8
+          $zip = Join-Path $env:RUNNER_TEMP 'u.zip'
+          Copy-Item PopaYap-windows-x64.zip $zip
+          $p = Start-Process -FilePath cmd.exe -ArgumentList '/c','exit 0' -PassThru
+          $p.WaitForExit()
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -ProcId $p.Id -Zip $zip -Dest $dest -Exe 'C:\Windows\System32\whoami.exe'
+          Start-Sleep -Seconds 2
+          Get-Content (Join-Path $env:TEMP 'popayap_update.log')
+          $exe = Get-Item (Join-Path $dest 'popayap.exe')
+          if ($exe.Length -lt 10000) { throw 'popayap.exe was not replaced' }
+          if (-not (Test-Path (Join-Path $dest 'data/flutter_assets'))) { throw 'data folder missing' }
+          if (-not (Test-Path (Join-Path $dest 'keep.txt'))) { throw 'other files were removed' }
+          Write-Host 'Update script OK'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PopaYap-windows-x64
+          path: PopaYap-windows-x64.zip
+
+  macos:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Version
+        shell: bash
+        run: |
+          base=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF_NAME#v}"
+            [ "$v" = "$base" ] || { echo "Tag $GITHUB_REF_NAME does not match pubspec version $base"; exit 1; }
+          else
+            v="$base-dev.$GITHUB_RUN_NUMBER"
+          fi
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          echo "BUILD_NAME=$base" >> "$GITHUB_ENV"
+          echo "Version $v"
+      - name: Build
+        run: |
+          for i in 1 2 3; do
+            flutter build macos --release --build-name="$BUILD_NAME" --dart-define=POPAYAP_VERSION="$APP_VERSION" && exit 0
+            echo "Build attempt $i failed; retrying in 20 s"; sleep 20
+          done
+          exit 1
+      - name: Zip the app
+        run: |
+          cd build/macos/Build/Products/Release
+          ditto -c -k --sequesterRsrc --keepParent PopaYap.app "$GITHUB_WORKSPACE/PopaYap-macos.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PopaYap-macos
+          path: PopaYap-macos.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum PopaYap-*.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/PopaYap-windows-x64.zip dist/PopaYap-macos.zip dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --title "PopaYap ${GITHUB_REF_NAME#v}" --generate-notes

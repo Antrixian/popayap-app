@@ -1,0 +1,76 @@
+<p align="center"><img src="docs/images/logo-160.png" width="128" alt="PopaYap logo"></p>
+
+# PopaYap
+
+**Free, private messages and file sharing between computers on the same Wi-Fi.**
+No account, no cloud, no size limit. For Windows and macOS.
+
+PopaYap sends chat messages, links, photos, videos and files of any size directly from one computer to another on your home or office network. Nothing goes through a server.
+
+## Features
+
+- **Direct and private.** Computers talk to each other on your local network. Traffic is encrypted, and each computer is paired once with a 6-digit code that both people check.
+- **Any file, any size.** Files transfer in the order you chose them. The receiver's free space is checked first. If the Wi-Fi drops, the transfer continues where it stopped.
+- **You decide what comes in.** Every file offer needs your "Accept" before any byte is sent.
+- **Works when the other computer is off.** Messages and files wait on your computer and go when the other computer is back.
+- **Stays out of the way.** Runs in the menu bar (macOS) or system tray (Windows), with sounds for new messages and files.
+- **Updates itself.** When a new version is out, PopaYap offers to update and restart. Your chats stay.
+
+## Download
+
+Get the newest version from the [Releases page](../../releases/latest):
+
+| Computer | File |
+|----------|------|
+| Windows 10 or 11 (64-bit) | `PopaYap-windows-x64.zip` |
+| macOS (Apple Silicon or Intel) | `PopaYap-macos.zip` |
+
+## Install
+
+PopaYap is free and is not signed with a paid developer certificate, so your computer warns you the first time.
+
+**macOS**
+1. Unzip the file and move `PopaYap.app` to the Applications folder.
+2. Open PopaYap. If macOS says it cannot check the app, open System Settings, Privacy & Security, and select "Open Anyway".
+3. When macOS asks to find devices on the local network, select "Allow".
+
+**Windows**
+1. Unzip the file to a folder in your user folder, for example `C:\Users\you\PopaYap`. Keep all files together.
+2. Double-click `popayap.exe`. If SmartScreen shows "Windows protected your PC", select "More info", then "Run anyway".
+3. When the firewall asks, allow access on **private** networks. Your Wi-Fi must be set to "Private" in Windows network settings.
+
+## Use
+
+1. Install PopaYap on two computers on the same Wi-Fi and give each a name.
+2. Each computer shows the other under "Nearby". Select "Pair" and check that both screens show the same code.
+3. Chat, or drag files into the chat.
+
+If the computers do not see each other, select "Scan", or use "Add by IP". Some routers block devices from talking to each other ("client isolation" or "AP isolation"). Guest networks often do this.
+
+## Privacy
+
+- Messages and files go only to the computers you paired with. There is no PopaYap server.
+- Chats are stored only on your computers.
+- PopaYap collects no analytics.
+- The only internet request is the update check, which asks GitHub for the newest release. You can turn it off in Settings.
+
+## Build from source
+
+Flutter 3.50.1.
+
+```
+flutter test
+flutter run -d macos      # or -d windows
+```
+
+Two copies on one computer (for development): set `POPAYAP_DATA_DIR` and `POPAYAP_HTTP_PORT` differently for each, then use "Add by IP" with `127.0.0.1:<port>`.
+
+Code layout: `lib/core/` is the network engine (`node.dart` is the protocol, `engine.dart` runs it in a background isolate). `lib/ui/` is the Flutter interface. Design notes: [docs/SPEC.md](docs/SPEC.md). Manual test checklist: [docs/TESTING.md](docs/TESTING.md).
+
+## Releasing
+
+Set the version in `pubspec.yaml`, then push a tag with the same version, for example `v1.0.1`. GitHub Actions builds both apps and publishes the release with `SHA256SUMS.txt`. Installed apps find it with their update check.
+
+## License
+
+[MIT](LICENSE)
