@@ -43,6 +43,11 @@ Do the tests in this order. Write down which step fails and what the screen show
 | 14 | Double-click popayap.exe again while it runs in the tray. | No second copy starts. The running window opens. |
 | 15 | Restart a computer and sign in. | PopaYap starts by itself in the menu bar / tray (no window). Turn this off in Settings, "Start PopaYap when I sign in". |
 | 16 | After a new release is published: wait about 20 seconds after opening PopaYap, or select Settings, "Check for updates". | A bar says a new version is available. "Update and restart" downloads it, PopaYap closes and opens again on the new version. Chats and contacts are still there. Settings shows the new version number. |
+| 17 | Windows: run `PopaYap-windows-setup.exe`. | PopaYap is in the Start menu and opens. Chats and contacts are still there. "Apps" in Windows Settings lists PopaYap with Uninstall. |
+| 18 | Hide the window on one computer (close it). From the other, send a text, then a file. | A popup shows the text, then "Wants to send ...". Clicking a popup opens that chat. With the window in front, no popup shows. |
+| 19 | Send a folder that has a subfolder (folder button, or drag it in). | The receiver gets the same folder and subfolder in Downloads/PopaYap/<sender>. |
+| 20 | Take a screenshot to the clipboard (Mac: Cmd+Ctrl+Shift+4, Windows: Win+Shift+S), then press Cmd+V / Ctrl+V in a chat. | The image is sent as "Pasted image <date>.png". Copying a file in Finder or Explorer and pasting sends that file. Pasting text still puts text in the message field. |
+| 21 | Settings, under the paired device: set "Accept files without asking" to "Up to 10 MB". Send a small file, then a file over 10 MB. | The small file arrives without a question. The large file still asks. |
 
 ## 4. If the computers do not find each other
 

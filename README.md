@@ -10,10 +10,10 @@ PopaYap sends chat messages, links, photos, videos and files of any size directl
 ## Features
 
 - **Direct and private.** Computers talk to each other on your local network. Traffic is encrypted, and each computer is paired once with a 6-digit code that both people check.
-- **Any file, any size.** Files transfer in the order you chose them. The receiver's free space is checked first. If the Wi-Fi drops, the transfer continues where it stopped.
-- **You decide what comes in.** Every file offer needs your "Accept" before any byte is sent.
+- **Any file, any size, whole folders.** Drag in files or folders, or paste a screenshot with Ctrl+V / Cmd+V. Folders arrive with their structure. Files transfer in the order you chose them. The receiver's free space is checked first. If the Wi-Fi drops, the transfer continues where it stopped.
+- **You decide what comes in.** Every file offer needs your "Accept" before any byte is sent, unless you allow a trusted contact to send small files without asking.
 - **Works when the other computer is off.** Messages and files wait on your computer and go when the other computer is back.
-- **Stays out of the way.** Runs in the menu bar (macOS) or system tray (Windows), with sounds for new messages and files.
+- **Stays out of the way.** Runs in the menu bar (macOS) or system tray (Windows), with notification popups and sounds for new messages and files.
 - **Updates itself.** When a new version is out, PopaYap offers to update and restart. Your chats stay.
 
 ## Download
@@ -22,7 +22,7 @@ Get the newest version from the [Releases page](../../releases/latest):
 
 | Computer | File |
 |----------|------|
-| Windows 10 or 11 (64-bit) | `PopaYap-windows-x64.zip` |
+| Windows 10 or 11 (64-bit) | `PopaYap-windows-setup.exe` (installer, recommended) or `PopaYap-windows-x64.zip` |
 | macOS (Apple Silicon or Intel) | `PopaYap-macos.zip` |
 
 ## Install
@@ -35,8 +35,8 @@ PopaYap is free and is not signed with a paid developer certificate, so your com
 3. When macOS asks to find devices on the local network, select "Allow".
 
 **Windows**
-1. Unzip the file to a folder in your user folder, for example `C:\Users\you\PopaYap`. Keep all files together.
-2. Double-click `popayap.exe`. If SmartScreen shows "Windows protected your PC", select "More info", then "Run anyway".
+1. Run `PopaYap-windows-setup.exe`. If SmartScreen shows "Windows protected your PC", select "More info", then "Run anyway". It installs for your user only and adds PopaYap to the Start menu. No admin rights are needed.
+2. Or, without installing: unzip `PopaYap-windows-x64.zip` into a folder in your user folder and double-click `popayap.exe`. Notification popups may not show for the zip version.
 3. When the firewall asks, allow access on **private** networks. Your Wi-Fi must be set to "Private" in Windows network settings.
 
 ## Use
