@@ -144,6 +144,19 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 onChanged: (v) => setState(() => widget.state.setPopups(v)),
               ),
               if (widget.state.popups)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    onPressed: () {
+                      widget.state.testPopup();
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                          content: Text('A test popup shows in 5 seconds. Switch to another window to see it.')));
+                    },
+                    child: const Text('Send a test popup in 5 seconds'),
+                  ),
+                ),
+              if (widget.state.popups)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Show message text and file names in popups'),

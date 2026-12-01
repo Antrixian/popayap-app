@@ -62,6 +62,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows a popup after 5 seconds, even when the window is in front.
+  void testPopup() {
+    Timer(const Duration(seconds: 5), () {
+      notifier.show(
+          title: 'PopaYap', body: 'Test popup. Popups work on this computer.', peerId: selectedPeerId ?? '');
+    });
+  }
+
   Future<void> _popup(String event, String peerId) async {
     if (!popups || !const {'message', 'attention', 'received'}.contains(event)) return;
     if (await (isWindowActive?.call() ?? Future.value(false))) return;
