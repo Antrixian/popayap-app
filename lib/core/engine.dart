@@ -11,8 +11,17 @@ import 'store.dart';
 
 /// Start settings for the engine isolate.
 class EngineConfig {
-  EngineConfig({required this.dataDir, required this.defaultDownloadDir, required this.osName, required this.httpPort});
+  EngineConfig({
+    required this.dataDir,
+    required this.defaultDownloadDir,
+    required this.osName,
+    required this.httpPort,
+    this.dataKey,
+  });
   final String dataDir;
+
+  /// Encrypts the database and the device key (KeyVault). Null in tests.
+  final String? dataKey;
   final String defaultDownloadDir;
   final String osName;
   final int httpPort;
@@ -124,7 +133,7 @@ class EngineClient {
       }
     });
     final (port, id) = await ready.future;
-    final store = Store.open(p.join(config.dataDir, 'popayap.db'));
+    final store = Store.open(p.join(config.dataDir, 'popayap.db'), keyHex: config.dataKey);
     final c = EngineClient._(port, rp, store, id);
     for (final m in early) {
       c._onMessage(m);
@@ -267,8 +276,8 @@ Future<void> _engineMain(List<Object> args) async {
   try {
     final dataDir = Directory(config.dataDir);
     await dataDir.create(recursive: true);
-    final identity = await DeviceIdentity.loadOrCreate(dataDir);
-    final store = Store.open(p.join(config.dataDir, 'popayap.db'));
+    final identity = await DeviceIdentity.loadOrCreate(dataDir, keyHex: config.dataKey);
+    final store = Store.open(p.join(config.dataDir, 'popayap.db'), keyHex: config.dataKey);
     node = Node(
       identity: identity,
       store: store,
