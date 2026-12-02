@@ -113,23 +113,27 @@ jobs:
       - name: Test the Windows update script
         shell: pwsh
         run: |
+          # The old app is still running and holds popayap.exe open (a copy of
+          # ping.exe stands in for it). The script must end it and replace it.
           $dest = Join-Path $env:RUNNER_TEMP 'installed'
           New-Item -ItemType Directory $dest | Out-Null
-          'old' | Out-File (Join-Path $dest 'popayap.exe')
+          Copy-Item "$env:WINDIR\System32\PING.EXE" (Join-Path $dest 'popayap.exe')
           'stale' | Out-File (Join-Path $dest 'keep.txt')
+          $old = Start-Process -FilePath (Join-Path $dest 'popayap.exe') -ArgumentList '-n','600','127.0.0.1' -PassThru -WindowStyle Hidden
           $script = Join-Path $env:RUNNER_TEMP 'update.ps1'
           $src = Get-Content lib/core/updater.dart -Raw
           if ($src -notmatch "(?s)windowsScript = r'''(.*?)''';") { throw 'script not found' }
           $Matches[1] | Out-File $script -Encoding utf8
           $zip = Join-Path $env:RUNNER_TEMP 'u.zip'
           Copy-Item PopaYap-windows-x64.zip $zip
-          $p = Start-Process -FilePath cmd.exe -ArgumentList '/c','exit 0' -PassThru
-          $p.WaitForExit()
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -ProcId $p.Id -Zip $zip -Dest $dest -Exe 'C:\Windows\System32\whoami.exe'
+          Remove-Item (Join-Path $env:TEMP 'popayap_update.log') -ErrorAction SilentlyContinue
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -ProcId $old.Id -Zip $zip -Dest $dest -Exe 'C:\Windows\System32\whoami.exe'
           Start-Sleep -Seconds 2
           Get-Content (Join-Path $env:TEMP 'popayap_update.log')
-          $exe = Get-Item (Join-Path $dest 'popayap.exe')
-          if ($exe.Length -lt 10000) { throw 'popayap.exe was not replaced' }
+          if (-not $old.HasExited) { throw 'old app was not ended' }
+          $want = (Get-FileHash 'build/windows/x64/runner/Release/popayap.exe').Hash
+          $got = (Get-FileHash (Join-Path $dest 'popayap.exe')).Hash
+          if ($want -ne $got) { throw 'popayap.exe was not replaced' }
           if (-not (Test-Path (Join-Path $dest 'data/flutter_assets'))) { throw 'data folder missing' }
           if (-not (Test-Path (Join-Path $dest 'keep.txt'))) { throw 'other files were removed' }
           Write-Host 'Update script OK'

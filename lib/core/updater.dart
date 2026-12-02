@@ -204,6 +204,10 @@ class Updater {
     if (Platform.isWindows) {
       final script = File(p.join(work.path, 'update.ps1'));
       await script.writeAsString(windowsScript);
+      try {
+        await File(p.join(Directory.systemTemp.path, 'popayap_update.log'))
+            .writeAsString('${DateTime.now().toIso8601String()} app $appVersion: starting install script\n');
+      } catch (_) {}
       await Process.start('powershell.exe', [
         '-NoProfile',
         '-ExecutionPolicy',
@@ -246,21 +250,37 @@ class Updater {
   static const windowsScript = r'''
 param([int]$ProcId, [string]$Zip, [string]$Dest, [string]$Exe)
 $log = Join-Path $env:TEMP 'popayap_update.log'
+function Log($m) { "$(Get-Date -Format o) $m" | Out-File $log -Append -Encoding utf8 }
 try {
-  try { Wait-Process -Id $ProcId -Timeout 60 -ErrorAction Stop } catch {}
+  Log "script started: pid=$ProcId dest=$Dest"
+  # Wait for PopaYap to quit. If it is still running after 20 s, end it,
+  # because Windows does not let us replace files that are in use.
+  $p = Get-Process -Id $ProcId -ErrorAction SilentlyContinue
+  if ($p) {
+    if (-not $p.WaitForExit(20000)) {
+      Log 'app still running after 20 s: ending it'
+      Stop-Process -Id $ProcId -Force -ErrorAction SilentlyContinue
+      $p.WaitForExit(10000) | Out-Null
+    }
+  }
+  Log 'app has quit'
   Start-Sleep -Milliseconds 700
   $stage = Join-Path $env:TEMP ('popayap_stage_' + [guid]::NewGuid())
-  Expand-Archive -LiteralPath $Zip -DestinationPath $stage -Force
+  Expand-Archive -LiteralPath $Zip -DestinationPath $stage -Force -ErrorAction Stop
   if (-not (Test-Path (Join-Path $stage 'popayap.exe'))) { throw 'popayap.exe is missing from the update.' }
-  robocopy $stage $Dest /E /R:5 /W:1 /NFL /NDL /NJH /NJS | Out-Null
-  if ($LASTEXITCODE -ge 8) { throw "robocopy failed with code $LASTEXITCODE" }
+  Log 'unpacked'
+  robocopy $stage $Dest /E /R:10 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+  $code = $LASTEXITCODE
+  if ($code -ge 8) { throw "robocopy failed with code $code" }
+  Log "copied (robocopy $code)"
   Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item $Zip -Force -ErrorAction SilentlyContinue
-  "ok $(Get-Date -Format o)" | Out-File $log
+  Log 'ok'
 } catch {
-  "failed $(Get-Date -Format o): $_" | Out-File $log
+  Log "failed: $_"
 }
 Start-Process -FilePath $Exe
+Log 'restarted PopaYap'
 ''';
 
   static const macScript = r'''#!/bin/sh
