@@ -13,6 +13,7 @@ import 'ui/autostart.dart';
 import 'ui/desktop_shell.dart';
 import 'ui/emoji.dart';
 import 'ui/emoji_selftest.dart';
+import 'ui/webrtc_selftest.dart';
 import 'ui/dialogs.dart';
 import 'ui/home.dart';
 import 'ui/notifier.dart';
@@ -26,6 +27,11 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final selfTest = args.indexOf('--emoji-selftest');
   if (selfTest >= 0 && selfTest + 1 < args.length) return runEmojiSelfTest(args[selfTest + 1]);
+  final rtcTest = args.indexOf('--webrtc-selftest');
+  if (rtcTest >= 0 && rtcTest + 1 < args.length) {
+    final mb = rtcTest + 2 < args.length ? int.tryParse(args[rtcTest + 2]) : null;
+    return runWebrtcSelfTest(args[rtcTest + 1], mb ?? 1024);
+  }
   // --hidden: started at login. Stay in the tray / menu bar.
   final shell = await DesktopShell.init(startHidden: args.contains('--hidden'));
   // POPAYAP_DATA_DIR and POPAYAP_HTTP_PORT let developers run two copies
