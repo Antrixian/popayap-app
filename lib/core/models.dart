@@ -2,13 +2,7 @@
 library;
 
 class PeerInfo {
-  PeerInfo({
-    required this.id,
-    required this.name,
-    required this.os,
-    required this.host,
-    required this.port,
-  });
+  PeerInfo({required this.id, required this.name, required this.os, required this.host, required this.port});
 
   final String id; // certificate fingerprint
   final String name;
@@ -16,33 +10,22 @@ class PeerInfo {
   final String host;
   final int port;
 
-  Map<String, Object?> toJson() =>
-      {'id': id, 'name': name, 'os': os, 'host': host, 'port': port};
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'os': os, 'host': host, 'port': port};
 
   static PeerInfo fromJson(Map<String, Object?> j, {String? host}) => PeerInfo(
-        id: j['id'] as String,
-        name: (j['name'] as String?) ?? 'Unknown',
-        os: (j['os'] as String?) ?? '',
-        host: host ?? (j['host'] as String? ?? ''),
-        port: (j['port'] as num).toInt(),
-      );
+    id: j['id'] as String,
+    name: (j['name'] as String?) ?? 'Unknown',
+    os: (j['os'] as String?) ?? '',
+    host: host ?? (j['host'] as String? ?? ''),
+    port: (j['port'] as num).toInt(),
+  );
 
   PeerInfo copyWith({String? name, String? host, int? port, String? os}) =>
-      PeerInfo(
-        id: id,
-        name: name ?? this.name,
-        os: os ?? this.os,
-        host: host ?? this.host,
-        port: port ?? this.port,
-      );
+      PeerInfo(id: id, name: name ?? this.name, os: os ?? this.os, host: host ?? this.host, port: port ?? this.port);
 }
 
 class PairedPeer {
-  PairedPeer({
-    required this.info,
-    required this.certificatePem,
-    required this.pairedAt,
-  });
+  PairedPeer({required this.info, required this.certificatePem, required this.pairedAt});
 
   final PeerInfo info;
   final String certificatePem;
@@ -51,16 +34,16 @@ class PairedPeer {
   String get id => info.id;
 
   Map<String, Object?> toJson() => {
-        'info': info.toJson(),
-        'certPem': certificatePem,
-        'pairedAt': pairedAt.millisecondsSinceEpoch,
-      };
+    'info': info.toJson(),
+    'certPem': certificatePem,
+    'pairedAt': pairedAt.millisecondsSinceEpoch,
+  };
 
   static PairedPeer fromJson(Map<String, Object?> j) => PairedPeer(
-        info: PeerInfo.fromJson((j['info'] as Map).cast<String, Object?>()),
-        certificatePem: j['certPem'] as String,
-        pairedAt: DateTime.fromMillisecondsSinceEpoch((j['pairedAt'] as num).toInt()),
-      );
+    info: PeerInfo.fromJson((j['info'] as Map).cast<String, Object?>()),
+    certificatePem: j['certPem'] as String,
+    pairedAt: DateTime.fromMillisecondsSinceEpoch((j['pairedAt'] as num).toInt()),
+  );
 }
 
 enum MessageKind { text, file }
@@ -84,14 +67,14 @@ enum MessageStatus {
 extension MessageStatusX on MessageStatus {
   /// No more changes happen to a message in this state.
   bool get isFinal => const {
-        MessageStatus.sent,
-        MessageStatus.failed,
-        MessageStatus.declined,
-        MessageStatus.noSpace,
-        MessageStatus.done,
-        MessageStatus.cancelled,
-        MessageStatus.received,
-      }.contains(this);
+    MessageStatus.sent,
+    MessageStatus.failed,
+    MessageStatus.declined,
+    MessageStatus.noSpace,
+    MessageStatus.done,
+    MessageStatus.cancelled,
+    MessageStatus.received,
+  }.contains(this);
 }
 
 class ChatMessage {
@@ -108,6 +91,11 @@ class ChatMessage {
     this.filePath,
     this.offerId,
     this.detail,
+    this.myReaction,
+    this.theirReaction,
+    this.reactionPending = false,
+    this.replyTo,
+    this.seen = 0,
   });
 
   final String id;
@@ -125,6 +113,28 @@ class ChatMessage {
   /// Extra status text, for example the free-space numbers.
   String? detail;
 
+  /// One emoji reaction per person, or null.
+  String? myReaction;
+  String? theirReaction;
+
+  /// My reaction (or its removal) is not yet delivered to the peer.
+  bool reactionPending;
+
+  /// The id of the message this text answers (a quote), or null.
+  final String? replyTo;
+
+  /// Outgoing: 1 = the peer has seen it. Incoming: 0 = unread,
+  /// 1 = read here but not yet reported, 2 = reported to the peer.
+  int seen;
+
+  bool get seenByPeer => outgoing && seen == 1;
+
+  /// Both sides know this message, so a reaction can be delivered.
+  bool get canReact => switch (kind) {
+    MessageKind.text => status == MessageStatus.sent || status == MessageStatus.received,
+    MessageKind.file => status == MessageStatus.done,
+  };
+
   /// Bytes done, only in memory during a transfer.
   int progressBytes = 0;
   double speedBytesPerSecond = 0;
@@ -140,11 +150,8 @@ class OfferFile {
 
   Map<String, Object?> toJson() => {'fileId': fileId, 'name': name, 'size': size};
 
-  static OfferFile fromJson(Map<String, Object?> j) => OfferFile(
-        fileId: j['fileId'] as String,
-        name: j['name'] as String,
-        size: (j['size'] as num).toInt(),
-      );
+  static OfferFile fromJson(Map<String, Object?> j) =>
+      OfferFile(fileId: j['fileId'] as String, name: j['name'] as String, size: (j['size'] as num).toInt());
 }
 
 /// Live state of a running transfer, sent from the engine to the UI.
@@ -156,17 +163,12 @@ class LiveProgress {
   final String? detail;
 
   List<Object?> toWire() => [status.index, bytes, speed, detail];
-  static LiveProgress fromWire(List<Object?> w) => LiveProgress(
-      MessageStatus.values[w[0] as int], w[1] as int, (w[2] as num).toDouble(), w[3] as String?);
+  static LiveProgress fromWire(List<Object?> w) =>
+      LiveProgress(MessageStatus.values[w[0] as int], w[1] as int, (w[2] as num).toDouble(), w[3] as String?);
 }
 
 class IncomingOffer {
-  IncomingOffer({
-    required this.offerId,
-    required this.from,
-    required this.files,
-    required this.freeBytes,
-  });
+  IncomingOffer({required this.offerId, required this.from, required this.files, required this.freeBytes});
 
   final String offerId;
   final PairedPeer from;

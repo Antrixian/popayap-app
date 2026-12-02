@@ -45,15 +45,42 @@ class DesktopShell with TrayListener, WindowListener {
     return shell;
   }
 
+  /// Runs when the window comes to the front (to mark the open chat read).
+  void Function()? onFocus;
+
+  bool _hasTray = false;
+  bool _unreadIcon = false;
+
+  Future<void> _setTrayIcon(bool unread) async {
+    final dot = unread ? '_unread' : '';
+    if (Platform.isMacOS) {
+      await trayManager.setIcon('assets/tray/tray_mac$dot.png', isTemplate: true);
+    } else if (Platform.isWindows) {
+      await trayManager.setIcon('assets/tray/tray$dot.ico');
+    } else {
+      await trayManager.setIcon('assets/tray/tray$dot.png');
+    }
+  }
+
+  /// Shows a dot on the tray / menu-bar icon while messages are unread.
+  Future<void> setUnread(int count) async {
+    if (!_hasTray) return;
+    final on = count > 0;
+    try {
+      if (on != _unreadIcon) {
+        _unreadIcon = on;
+        await _setTrayIcon(on);
+      }
+      if (!Platform.isLinux) {
+        await trayManager.setToolTip(on ? 'PopaYap: $count unread' : 'PopaYap');
+      }
+    } catch (_) {}
+  }
+
   Future<void> _initTray() async {
     trayManager.addListener(this);
-    if (Platform.isMacOS) {
-      await trayManager.setIcon('assets/tray/tray_mac.png', isTemplate: true);
-    } else if (Platform.isWindows) {
-      await trayManager.setIcon('assets/tray/tray.ico');
-    } else {
-      await trayManager.setIcon('assets/tray/tray.png');
-    }
+    await _setTrayIcon(false);
+    _hasTray = true;
     if (!Platform.isLinux) await trayManager.setToolTip('PopaYap');
     await trayManager.setContextMenu(
       Menu(
@@ -76,9 +103,7 @@ class DesktopShell with TrayListener, WindowListener {
   Future<bool> isActive() async {
     if (_lifecycle != AppLifecycleState.resumed || !_focused) return false;
     try {
-      return await windowManager.isVisible() &&
-          !await windowManager.isMinimized() &&
-          await windowManager.isFocused();
+      return await windowManager.isVisible() && !await windowManager.isMinimized() && await windowManager.isFocused();
     } catch (_) {
       return false;
     }
@@ -86,12 +111,13 @@ class DesktopShell with TrayListener, WindowListener {
 
   AppLifecycleState? _lifecycle = SchedulerBinding.instance.lifecycleState;
   bool _focused = true;
-  late final AppLifecycleListener _lifecycleListener = AppLifecycleListener(
-    onStateChange: (s) => _lifecycle = s,
-  );
+  late final AppLifecycleListener _lifecycleListener = AppLifecycleListener(onStateChange: (s) => _lifecycle = s);
 
   @override
-  void onWindowFocus() => _focused = true;
+  void onWindowFocus() {
+    _focused = true;
+    onFocus?.call();
+  }
 
   @override
   void onWindowBlur() => _focused = false;
@@ -157,5 +183,6 @@ class DesktopShell with TrayListener, WindowListener {
 
 final _kernel32 = Platform.isWindows ? ffi.DynamicLibrary.open('kernel32.dll') : null;
 final _getCurrentProcess = _kernel32!.lookupFunction<ffi.IntPtr Function(), int Function()>('GetCurrentProcess');
-final _terminateProcess =
-    _kernel32!.lookupFunction<ffi.Int32 Function(ffi.IntPtr, ffi.Uint32), int Function(int, int)>('TerminateProcess');
+final _terminateProcess = _kernel32!.lookupFunction<ffi.Int32 Function(ffi.IntPtr, ffi.Uint32), int Function(int, int)>(
+  'TerminateProcess',
+);

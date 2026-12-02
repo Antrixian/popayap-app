@@ -52,8 +52,7 @@ class _InOffer {
   final Map<String, _InFile> files; // in offer order
   bool cancelled = false;
 
-  String partPath(String fileId) =>
-      p.join(dir.path, '.popayap-$offerId-$fileId.part');
+  String partPath(String fileId) => p.join(dir.path, '.popayap-$offerId-$fileId.part');
 }
 
 /// Runs one job at a time. A run request during a job runs the job once
@@ -75,7 +74,9 @@ class _Worker {
           _again = false;
           try {
             await job();
-          } catch (_) {/* The next kick tries again. */}
+          } catch (_) {
+            /* The next kick tries again. */
+          }
         } while (_again);
       } finally {
         _running = false;
@@ -169,8 +170,7 @@ class Node {
 
   int get port => _server?.port ?? 0;
 
-  PeerInfo get selfInfo =>
-      PeerInfo(id: id, name: name, os: osName, host: '', port: port);
+  PeerInfo get selfInfo => PeerInfo(id: id, name: name, os: osName, host: '', port: port);
 
   // ---------------------------------------------------------------------
   // Lifecycle
@@ -232,9 +232,7 @@ class Node {
   void _seen(PeerInfo info) {
     final paired = store.peer(info.id);
     if (paired != null &&
-        (paired.info.host != info.host ||
-            paired.info.port != info.port ||
-            paired.info.name != info.name)) {
+        (paired.info.host != info.host || paired.info.port != info.port || paired.info.name != info.name)) {
       store.updatePeerAddress(info.id, info.name, info.host, info.port);
     }
     final existing = _nearby[info.id];
@@ -281,20 +279,19 @@ class Node {
 
   bool isOnline(String peerId) {
     final n = _nearby[peerId];
-    return n != null &&
-        n.lastSeen.isAfter(DateTime.now().subtract(const Duration(seconds: 90)));
+    return n != null && n.lastSeen.isAfter(DateTime.now().subtract(const Duration(seconds: 90)));
   }
 
   /// Asks a computer at [host] for its identity, for "Add by IP" and the
   /// subnet scan.
-  Future<PeerInfo?> probe(String host,
-      {int? port, Duration timeout = const Duration(seconds: 3)}) async {
+  Future<PeerInfo?> probe(String host, {int? port, Duration timeout = const Duration(seconds: 3)}) async {
     String? seenFp;
-    final client = _client(onCert: (fp) {
-      seenFp = fp;
-      return true;
-    })
-      ..connectionTimeout = timeout;
+    final client = _client(
+      onCert: (fp) {
+        seenFp = fp;
+        return true;
+      },
+    )..connectionTimeout = timeout;
     try {
       final req = await client
           .getUrl(Uri(scheme: 'https', host: host, port: port ?? defaultHttpPort, path: '/v1/hello'))
@@ -327,10 +324,7 @@ class Node {
       }
     }
     for (var i = 0; i < hosts.length; i += 64) {
-      await Future.wait(hosts
-          .skip(i)
-          .take(64)
-          .map((h) => probe(h, timeout: const Duration(milliseconds: 1500))));
+      await Future.wait(hosts.skip(i).take(64).map((h) => probe(h, timeout: const Duration(milliseconds: 1500))));
     }
   }
 
@@ -416,9 +410,8 @@ class Node {
 
   /// Live progress of running transfers, by message ID.
   Map<String, LiveProgress> liveProgress() => {
-        for (final m in _live.values)
-          m.id: LiveProgress(m.status, m.progressBytes, m.speedBytesPerSecond, m.detail)
-      };
+    for (final m in _live.values) m.id: LiveProgress(m.status, m.progressBytes, m.speedBytesPerSecond, m.detail),
+  };
 
   List<ChatMessage> messages(String peerId) {
     final list = store.messages(peerId);
@@ -427,7 +420,7 @@ class Node {
   }
 
   /// Saves a text and sends it now, or later when the peer is online.
-  Future<ChatMessage> sendText(String peerId, String text) async {
+  Future<ChatMessage> sendText(String peerId, String text, {String? replyTo}) async {
     final m = ChatMessage(
       id: _uuid.v4(),
       peerId: peerId,
@@ -436,6 +429,7 @@ class Node {
       createdAt: DateTime.now(),
       status: MessageStatus.waitingOnline,
       text: text,
+      replyTo: replyTo,
     );
     store.saveMessage(m);
     _notify(now: true);
@@ -461,6 +455,7 @@ class Node {
           'id': m.id,
           'text': m.text,
           'sentAt': m.createdAt.millisecondsSinceEpoch,
+          if (m.replyTo != null) 'replyTo': m.replyTo,
         });
       } catch (_) {
         return; // Offline. The next kick tries again.
@@ -468,6 +463,49 @@ class Node {
       m.status = MessageStatus.sent;
       m.detail = null;
       store.saveMessage(m);
+      _notify(now: true);
+    }
+    await _drainReactions(peer);
+    await _drainSeen(peer);
+  }
+
+  /// The user has the chat with [peerId] open: its messages are read.
+  /// The peer learns it now, or when it is online.
+  Future<void> markRead(String peerId) async {
+    if (store.markIncomingRead(peerId) == 0) return;
+    await _worker(peerId, 'text').run(() => _drainTexts(peerId));
+  }
+
+  Future<void> _drainSeen(PairedPeer peer) async {
+    final ids = store.unreportedReads(peer.id);
+    if (ids.isEmpty) return;
+    try {
+      await _post(peer, '/v1/seen', {'ids': ids});
+    } catch (_) {
+      return; // Offline, or an older PopaYap. Try again later.
+    }
+    store.readsReported(ids);
+  }
+
+  /// Sets or removes (null) my emoji reaction on a message. It goes to the
+  /// peer now, or later when the peer is online.
+  Future<void> react(String messageId, String? emoji) async {
+    final m = store.message(messageId);
+    if (m == null) return;
+    store.setMyReaction(messageId, emoji == null || emoji.isEmpty ? null : emoji);
+    _notify(now: true);
+    await _worker(m.peerId, 'text').run(() => _drainTexts(m.peerId));
+  }
+
+  Future<void> _drainReactions(PairedPeer peer) async {
+    for (final (id, emoji) in store.pendingReactions(peer.id)) {
+      try {
+        await _post(peer, '/v1/react', {'id': id, 'emoji': emoji});
+      } catch (_) {
+        // Offline, or an older PopaYap without reactions. Try again later.
+        return;
+      }
+      store.reactionDelivered(id, emoji);
       _notify(now: true);
     }
   }
@@ -481,8 +519,7 @@ class Node {
   Timer? _retryTimer;
   final Map<String, DateTime> _lastKick = {};
 
-  _Worker _worker(String peerId, String kind) =>
-      _workers.putIfAbsent('$peerId/$kind', _Worker.new);
+  _Worker _worker(String peerId, String kind) => _workers.putIfAbsent('$peerId/$kind', _Worker.new);
 
   /// Starts all queue work for [peerId].
   void kick(String peerId) {
@@ -594,8 +631,7 @@ class Node {
   Future<void> _drainOffers(String peerId) async {
     final peer = store.peer(peerId);
     if (peer == null) return;
-    for (final batch in store.outgoingOffers(peerId,
-        [MessageStatus.waitingOnline, MessageStatus.waitingAccept])) {
+    for (final batch in store.outgoingOffers(peerId, [MessageStatus.waitingOnline, MessageStatus.waitingAccept])) {
       final offerId = batch.first.offerId!;
       if (_cancelled.contains(offerId)) continue;
       final msgs = [for (final m in batch) _live[m.id] ?? m];
@@ -604,10 +640,7 @@ class Node {
       try {
         (code, j) = await _postRaw(peer, '/v1/offer', {
           'offerId': offerId,
-          'files': [
-            for (final m in msgs)
-              OfferFile(fileId: m.id, name: m.fileName!, size: m.fileSize!).toJson()
-          ],
+          'files': [for (final m in msgs) OfferFile(fileId: m.id, name: m.fileName!, size: m.fileSize!).toJson()],
         });
       } catch (_) {
         return; // Offline. The next kick tries again.
@@ -639,8 +672,10 @@ class Node {
         case 507:
           final need = (j['required'] as num?)?.toInt() ?? 0;
           final free = (j['free'] as num?)?.toInt() ?? 0;
-          setAll(MessageStatus.noSpace,
-              'Not enough space on ${peer.info.name}. Needs ${formatBytes(need)}, has ${formatBytes(free)}.');
+          setAll(
+            MessageStatus.noSpace,
+            'Not enough space on ${peer.info.name}. Needs ${formatBytes(need)}, has ${formatBytes(free)}.',
+          );
           onEvent?.call('error', peerId);
         case 410:
           setAll(MessageStatus.cancelled, '${peer.info.name} cancelled.');
@@ -655,8 +690,7 @@ class Node {
     while (true) {
       final peer = store.peer(peerId);
       if (peer == null) return;
-      final batches = store.outgoingOffers(
-          peerId, [MessageStatus.queued, MessageStatus.transferring]);
+      final batches = store.outgoingOffers(peerId, [MessageStatus.queued, MessageStatus.transferring]);
       if (batches.isEmpty) return;
       final batch = [for (final m in batches.first) _live[m.id] ?? m];
       final offerId = batch.first.offerId!;
@@ -686,10 +720,11 @@ class Node {
         } catch (e) {
           if (_cancelled.contains(offerId) || _stopped) break;
           final noSpace = e is InsufficientSpace;
-          _setStatus(m, noSpace ? MessageStatus.noSpace : MessageStatus.failed,
-              detail: noSpace
-                  ? 'Not enough space on ${peer.info.name}. Has ${formatBytes(e.freeBytes)}.'
-                  : '$e');
+          _setStatus(
+            m,
+            noSpace ? MessageStatus.noSpace : MessageStatus.failed,
+            detail: noSpace ? 'Not enough space on ${peer.info.name}. Has ${formatBytes(e.freeBytes)}.' : '$e',
+          );
           onEvent?.call('error', peerId);
           for (final rest in batch.where((x) => !x.status.isFinal)) {
             _setStatus(rest, MessageStatus.cancelled, detail: 'Stopped after an error.');
@@ -709,8 +744,7 @@ class Node {
   }
 
   /// Returns true when the file is sent, false when the peer went offline.
-  Future<bool> _sendFileWithResume(
-      PairedPeer peer, String offerId, OfferFile f, String path, ChatMessage m) async {
+  Future<bool> _sendFileWithResume(PairedPeer peer, String offerId, OfferFile f, String path, ChatMessage m) async {
     var lastProgress = DateTime.now();
     var best = -1;
     while (true) {
@@ -728,8 +762,7 @@ class Node {
         m.detail = 'Checking file...';
         _notify();
         final sum = await sumFuture;
-        final res = await _post(
-            current, '/v1/upload/complete?offer=$offerId&file=${f.fileId}', {'sha256': sum});
+        final res = await _post(current, '/v1/upload/complete?offer=$offerId&file=${f.fileId}', {'sha256': sum});
         if (res['ok'] == true) {
           m.detail = null;
           return true;
@@ -756,8 +789,7 @@ class Node {
     }
   }
 
-  Future<void> _upload(PairedPeer peer, String offerId, OfferFile f, String path, int offset,
-      ChatMessage m) async {
+  Future<void> _upload(PairedPeer peer, String offerId, OfferFile f, String path, int offset, ChatMessage m) async {
     final client = _client(onCert: (fp) => fp == peer.id);
     _activeClients[offerId] = client;
     final pathQ = '/v1/upload?offer=$offerId&file=${f.fileId}&offset=$offset';
@@ -859,14 +891,12 @@ class Node {
     if (offerId == null || _cancelled.contains(offerId)) return null;
     final existing = _inOffers[offerId];
     if (existing != null) return existing.peer.id == peer.id ? existing : null;
-    final msgs = store.messagesByOffer(offerId)
-        .where((m) => !m.outgoing && m.peerId == peer.id)
-        .toList();
+    final msgs = store.messagesByOffer(offerId).where((m) => !m.outgoing && m.peerId == peer.id).toList();
     if (msgs.isEmpty) return null;
-    if (!msgs.any((m) =>
-        m.status == MessageStatus.queued ||
-        m.status == MessageStatus.transferring ||
-        m.status == MessageStatus.done)) {
+    if (!msgs.any(
+      (m) =>
+          m.status == MessageStatus.queued || m.status == MessageStatus.transferring || m.status == MessageStatus.done,
+    )) {
       return null;
     }
     final files = <String, _InFile>{};
@@ -885,8 +915,7 @@ class Node {
   /// asking. 0 means always ask (the default).
   int autoAcceptLimit(String peerId) => int.tryParse(store.getSetting('autoAccept:$peerId') ?? '') ?? 0;
 
-  Directory _folderFor(PairedPeer peer) =>
-      Directory(p.join(downloadDir().path, sanitizeFileName(peer.info.name)));
+  Directory _folderFor(PairedPeer peer) => Directory(p.join(downloadDir().path, sanitizeFileName(peer.info.name)));
 
   // ---------------------------------------------------------------------
   // HTTP server
@@ -907,6 +936,12 @@ class Node {
       switch ((req.method, path)) {
         case ('POST', '/v1/message'):
           return await _hMessage(req, peer);
+        case ('POST', '/v1/seen'):
+          final j = await _readJson(req);
+          if (store.markSeenByPeer(peer.id, (j['ids'] as List).cast<String>()) > 0) _notify(now: true);
+          return _json(req.response, 200, {'ok': true});
+        case ('POST', '/v1/react'):
+          return await _hReact(req, peer);
         case ('POST', '/v1/unpair'):
           await req.drain<void>();
           store.deletePeer(peer.id);
@@ -962,8 +997,7 @@ class Node {
     final time = (j['time'] as num).toInt();
     if (DeviceIdentity.fingerprintOfPem(certPem) != peerId ||
         (DateTime.now().millisecondsSinceEpoch - time).abs() > _maxClockSkew.inMilliseconds ||
-        !DeviceIdentity.verify(
-            certPem, utf8.encode('popayap-pair-v1\n$id\n$time'), j['sig'] as String)) {
+        !DeviceIdentity.verify(certPem, utf8.encode('popayap-pair-v1\n$id\n$time'), j['sig'] as String)) {
       return _json(req.response, 400, {'error': 'bad pairing request'});
     }
     final info = PeerInfo.fromJson(j, host: req.connectionInfo!.remoteAddress.address);
@@ -993,10 +1027,23 @@ class Node {
         createdAt: DateTime.now(),
         status: MessageStatus.received,
         text: j['text'] as String,
+        replyTo: j['replyTo'] as String?,
       );
       store.saveMessage(m);
       onIncomingMessage?.call(m);
       onEvent?.call('message', peer.id);
+      _notify(now: true);
+    }
+    _json(req.response, 200, {'ok': true});
+  }
+
+  Future<void> _hReact(HttpRequest req, PairedPeer peer) async {
+    final j = await _readJson(req);
+    final emoji = j['emoji'] as String?;
+    // Keep it to one short emoji; ignore anything else.
+    final clean = emoji == null || emoji.isEmpty || emoji.length > 32 ? null : emoji;
+    if (store.setTheirReaction(j['id'] as String, peer.id, clean)) {
+      if (clean != null) onEvent?.call('reaction', peer.id);
       _notify(now: true);
     }
     _json(req.response, 200, {'ok': true});
@@ -1014,8 +1061,7 @@ class Node {
   Future<void> _hOffer(HttpRequest req, PairedPeer peer) async {
     final j = await _readJson(req);
     final offerId = j['offerId'] as String;
-    final existing =
-        store.messagesByOffer(offerId).where((m) => !m.outgoing && m.peerId == peer.id).toList();
+    final existing = store.messagesByOffer(offerId).where((m) => !m.outgoing && m.peerId == peer.id).toList();
     if (existing.isNotEmpty) {
       final s = existing.first.status;
       return switch (s) {
@@ -1025,15 +1071,12 @@ class Node {
         _ => _json(req.response, 200, {'accepted': true}),
       };
     }
-    final files = [
-      for (final f in (j['files'] as List)) OfferFile.fromJson((f as Map).cast<String, Object?>())
-    ];
+    final files = [for (final f in (j['files'] as List)) OfferFile.fromJson((f as Map).cast<String, Object?>())];
     final dir = _folderFor(peer);
     final total = files.fold<int>(0, (a, f) => a + f.size);
     final (need, free) = await _spaceCheck(dir, total);
     if (free < need) {
-      return _json(req.response, 507,
-          {'error': 'insufficient_space', 'required': need, 'free': free});
+      return _json(req.response, 507, {'error': 'insufficient_space', 'required': need, 'free': free});
     }
     var t = DateTime.now();
     for (final f in files) {
@@ -1215,13 +1258,11 @@ class Node {
       ..connectionTimeout = const Duration(seconds: 5)
       ..idleTimeout = const Duration(seconds: 5)
       ..autoUncompress = false
-      ..badCertificateCallback = (cert, host, port) =>
-          onCert(DeviceIdentity.fingerprintOfDer(cert.der));
+      ..badCertificateCallback = (cert, host, port) => onCert(DeviceIdentity.fingerprintOfDer(cert.der));
     return c;
   }
 
-  Uri _uri(PeerInfo peer, String pathAndQuery) =>
-      Uri.parse('https://${peer.host}:${peer.port}$pathAndQuery');
+  Uri _uri(PeerInfo peer, String pathAndQuery) => Uri.parse('https://${peer.host}:${peer.port}$pathAndQuery');
 
   void _checkPin(HttpClientResponse res, String expected) {
     final c = res.certificate;
@@ -1240,8 +1281,7 @@ class Node {
       ..set('x-py-from', id)
       ..set('x-py-time', '$time')
       ..set('x-py-nonce', nonce)
-      ..set('x-py-sig',
-          identity.sign(utf8.encode(_signedString(method, pathAndQuery, serverId, time, nonce))));
+      ..set('x-py-sig', identity.sign(utf8.encode(_signedString(method, pathAndQuery, serverId, time, nonce))));
   }
 
   Future<Map<String, Object?>> _post(PairedPeer peer, String pathAndQuery, Map<String, Object?> body) async {
@@ -1264,8 +1304,7 @@ class Node {
 
   /// POST that returns the status code and body without throwing on
   /// HTTP errors. Throws only when the peer cannot be reached.
-  Future<(int, Map<String, Object?>)> _postRaw(
-      PairedPeer peer, String pathAndQuery, Map<String, Object?> body) async {
+  Future<(int, Map<String, Object?>)> _postRaw(PairedPeer peer, String pathAndQuery, Map<String, Object?> body) async {
     final client = _client(onCert: (fp) => fp == peer.id);
     try {
       final req = await client.postUrl(_uri(peer.info, pathAndQuery));
@@ -1336,9 +1375,9 @@ bool _isDiskFull(FileSystemException e) {
 /// SHA-256 of a file, computed in a background isolate so the UI does
 /// not freeze on large files.
 Future<String> _sha256OfFile(String path) => Isolate.run(() async {
-      final digest = await crypto.sha256.bind(File(path).openRead()).first;
-      return digest.toString();
-    });
+  final digest = await crypto.sha256.bind(File(path).openRead()).first;
+  return digest.toString();
+});
 
 /// Makes a name from another device safe for this file system.
 String sanitizeFileName(String name) {
@@ -1346,9 +1385,30 @@ String sanitizeFileName(String name) {
   n = n.replaceAll(RegExp(r'[<>:"|?*\x00-\x1f]'), '_');
   n = n.replaceAll(RegExp(r'[. ]+$'), '');
   final stem = n.split('.').first.toUpperCase();
-  const reserved = {'CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM2', 'COM3', 'COM4',
-    'COM5', 'COM6', 'COM7', 'COM8', 'COM9', 'LPT1', 'LPT2', 'LPT3', 'LPT4',
-    'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'};
+  const reserved = {
+    'CON',
+    'PRN',
+    'AUX',
+    'NUL',
+    'COM1',
+    'COM2',
+    'COM3',
+    'COM4',
+    'COM5',
+    'COM6',
+    'COM7',
+    'COM8',
+    'COM9',
+    'LPT1',
+    'LPT2',
+    'LPT3',
+    'LPT4',
+    'LPT5',
+    'LPT6',
+    'LPT7',
+    'LPT8',
+    'LPT9',
+  };
   if (reserved.contains(stem)) n = '_$n';
   if (n.isEmpty || n.startsWith('.popayap-')) n = 'file$n';
   return n.length > 200 ? n.substring(n.length - 200) : n;

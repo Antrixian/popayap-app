@@ -24,9 +24,13 @@ class AppState extends ChangeNotifier {
       if (node.peer(peerId) != null) select(peerId);
     };
     _sub = node.changes.listen((_) => notifyListeners());
-    node.onIncomingMessage = (peerId) {
-      if (peerId != selectedPeerId) {
+    node.onIncomingMessage = (peerId) async {
+      // Read only when this chat is open and the window is in front.
+      if (peerId == selectedPeerId && await _windowActive()) {
+        node.markRead(peerId);
+      } else {
         unread[peerId] = (unread[peerId] ?? 0) + 1;
+        _unreadChanged();
       }
       notifyListeners();
     };
@@ -65,8 +69,7 @@ class AppState extends ChangeNotifier {
   /// Shows a popup after 5 seconds, even when the window is in front.
   void testPopup() {
     Timer(const Duration(seconds: 5), () {
-      notifier.show(
-          title: 'PopaYap', body: 'Test popup. Popups work on this computer.', peerId: selectedPeerId ?? '');
+      notifier.show(title: 'PopaYap', body: 'Test popup. Popups work on this computer.', peerId: selectedPeerId ?? '');
     });
   }
 
@@ -101,7 +104,13 @@ class AppState extends ChangeNotifier {
   }
 
   static final _none = ChatMessage(
-      id: '', peerId: '', outgoing: false, kind: MessageKind.text, createdAt: DateTime(2000), status: MessageStatus.sent);
+    id: '',
+    peerId: '',
+    outgoing: false,
+    kind: MessageKind.text,
+    createdAt: DateTime(2000),
+    status: MessageStatus.sent,
+  );
 
   // ---- Updates ----
 
@@ -164,9 +173,33 @@ class AppState extends ChangeNotifier {
 
   void select(String? peerId) {
     selectedPeerId = peerId;
-    if (peerId != null) unread.remove(peerId);
+    if (peerId != null) {
+      unread.remove(peerId);
+      node.markRead(peerId);
+      _unreadChanged();
+    }
     notifyListeners();
   }
+
+  /// The window came to the front: the open chat is now read.
+  void windowFocused() {
+    final peerId = selectedPeerId;
+    if (peerId == null) return;
+    node.markRead(peerId);
+    if (unread.remove(peerId) != null) {
+      _unreadChanged();
+      notifyListeners();
+    }
+  }
+
+  /// Shows unread messages on the tray icon (set by main).
+  void Function(int total)? onUnreadChanged;
+
+  int get totalUnread => unread.values.fold(0, (a, b) => a + b);
+
+  void _unreadChanged() => onUnreadChanged?.call(totalUnread);
+
+  Future<bool> _windowActive() => isWindowActive?.call() ?? Future.value(true);
 
   PairedPeer? get selectedPeer => selectedPeerId == null ? null : node.peer(selectedPeerId!);
 
@@ -204,8 +237,7 @@ class AppState extends ChangeNotifier {
       }
     }
     if (emptyFolders > 0 && context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Skipped $emptyFolders empty folder(s).')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Skipped $emptyFolders empty folder(s).')));
     }
     if (files.isNotEmpty) await node.sendFiles(peerId, files, names: names);
   }

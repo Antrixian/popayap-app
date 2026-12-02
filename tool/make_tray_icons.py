@@ -27,3 +27,28 @@ mac = bubble(36, (0, 0, 0, 255), (0, 0, 0, 0))
 mac.save(OUT + "tray_mac.png")
 # Linux: colour png
 bubble(64, GREEN, (255, 255, 255, 255)).save(OUT + "tray.png")
+
+
+# "Unread" variants: the same icons with a dot at the top right.
+RED = (229, 57, 53, 255)
+
+
+def with_dot(im, color, ring=True):
+    s = im.size[0]
+    big = im.resize((s * 4, s * 4), Image.LANCZOS)
+    d = ImageDraw.Draw(big)
+    S = s * 4
+    r, cx, cy = S * 0.2, S * 0.78, S * 0.22
+    if ring:  # clear a ring so the dot stands apart from the art
+        g = S * 0.06
+        mask = Image.new("L", big.size, 0)
+        ImageDraw.Draw(mask).ellipse([cx - r - g, cy - r - g, cx + r + g, cy + r + g], fill=255)
+        big.paste((0, 0, 0, 0), (0, 0), mask)
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color)
+    return big.resize((s, s), Image.LANCZOS)
+
+
+with_dot(mac, (0, 0, 0, 255)).save(OUT + "tray_mac_unread.png")
+with_dot(bubble(64, GREEN, (255, 255, 255, 255)), RED).save(OUT + "tray_unread.png")
+logo = Image.open("assets/logo/logo_source.png").convert("RGBA").resize((256, 256), Image.LANCZOS)
+with_dot(logo, RED).save(OUT + "tray_unread.ico", sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (48, 48)])

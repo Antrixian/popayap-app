@@ -48,6 +48,13 @@ Do the tests in this order. Write down which step fails and what the screen show
 | 19 | Send a folder that has a subfolder (folder button, or drag it in). | The receiver gets the same folder and subfolder in Downloads/PopaYap/<sender>. |
 | 20 | Take a screenshot to the clipboard (Mac: Cmd+Ctrl+Shift+4, Windows: Win+Shift+S), then press Cmd+V / Ctrl+V in a chat. | The image is sent as "Pasted image <date>.png". Copying a file in Finder or Explorer and pasting sends that file. Pasting text still puts text in the message field. |
 | 21 | Settings, under the paired device: set "Accept files without asking" to "Up to 10 MB". Send a small file, then a file over 10 MB. | The small file arrives without a question. The large file still asks. |
+| 22 | Select the smiley button next to the message field and pick 2 emojis. Send. Then send 🫠 from the Mac to Windows. | The emojis go into the message field. A message of only 1 to 3 emojis shows large, without a bubble. On Windows 10, 🫠 shows as a picture, not a box. |
+| 23 | Move the mouse over a message. Click 👍 on the bar that shows. Then click ❤️, then click your ❤️ under the message. | 👍 shows under the message on both computers, then changes to ❤️, then goes away. The ➕ button on the bar opens all emojis. |
+| 24 | Move the mouse over a message and click the arrow (Reply). Type an answer and send. | The answer shows the quoted message above it, on both computers. Esc cancels a reply. |
+| 25 | Send a text to the other computer while its PopaYap window is hidden or another chat is open. Then open that chat there. | The sender first sees one tick. After the chat opens on the other computer, it shows two ticks (Seen). |
+| 26 | Hide the window. From the other computer, send a text. | The tray / menu-bar icon shows a dot, and its tooltip says "1 unread". Open the chat: the dot goes away. |
+| 27 | Open a chat with messages from more than one day. | A line with "Today", "Yesterday" or the date shows above each day. |
+| 28 | In a chat, press Ctrl+F (Windows) or Cmd+F (Mac) and type a word. | Only the messages and file names with that word show, with the word marked. Esc closes the search. |
 
 ## 4. If the computers do not find each other
 
