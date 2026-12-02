@@ -13,6 +13,7 @@ PopaYap sends chat messages, links, photos, videos and files of any size directl
 - **Any file, any size, whole folders.** Drag in files or folders, or paste a screenshot with Ctrl+V / Cmd+V. Folders arrive with their structure. Files transfer in the order you chose them. The receiver's free space is checked first. If the Wi-Fi drops, the transfer continues where it stopped.
 - **You decide what comes in.** Every file offer needs your "Accept" before any byte is sent, unless you allow a trusted contact to send small files without asking.
 - **Works when the other computer is off.** Messages and files wait on your computer and go when the other computer is back.
+- **Emojis, reactions and replies.** An emoji picker, reactions on any message, replies that quote the message, and "Seen" ticks. Search a chat with Ctrl+F / Cmd+F.
 - **Stays out of the way.** Runs in the menu bar (macOS) or system tray (Windows), with notification popups and sounds for new messages and files.
 - **Updates itself.** When a new version is out, PopaYap offers to update and restart. Your chats stay.
 
@@ -74,3 +75,5 @@ Set the version in `pubspec.yaml` (for example `1.0.1`) on `main`. Then open the
 ## License
 
 [MIT](LICENSE)
+
+PopaYap includes the Noto Color Emoji font (SIL Open Font License 1.1, see [assets/fonts/OFL.txt](assets/fonts/OFL.txt)).

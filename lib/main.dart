@@ -1,5 +1,7 @@
 import 'dart:io';
 
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as fm show DefaultMaterialLocalizations;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -9,6 +11,7 @@ import 'core/node.dart' show defaultHttpPort;
 import 'ui/app_state.dart';
 import 'ui/autostart.dart';
 import 'ui/desktop_shell.dart';
+import 'ui/emoji.dart';
 import 'ui/dialogs.dart';
 import 'ui/home.dart';
 import 'ui/notifier.dart';
@@ -44,19 +47,21 @@ Future<void> main(List<String> args) async {
   final navigatorKey = GlobalKey<NavigatorState>();
   EngineClient engine;
   try {
-    engine = await EngineClient.start(EngineConfig(
-      dataDir: support.path,
-      defaultDownloadDir: p.join(downloads.path, 'PopaYap'),
-      osName: Platform.operatingSystem,
-      httpPort: int.tryParse(env['POPAYAP_HTTP_PORT'] ?? '') ?? defaultHttpPort,
-    ));
+    engine = await EngineClient.start(
+      EngineConfig(
+        dataDir: support.path,
+        defaultDownloadDir: p.join(downloads.path, 'PopaYap'),
+        osName: Platform.operatingSystem,
+        httpPort: int.tryParse(env['POPAYAP_HTTP_PORT'] ?? '') ?? defaultHttpPort,
+      ),
+    );
   } catch (e) {
     await shell.show();
-    runApp(MaterialApp(
-      home: Scaffold(
-        body: Center(child: Text('PopaYap could not start its network service.\n$e')),
+    runApp(
+      MaterialApp(
+        home: Scaffold(body: Center(child: Text('PopaYap could not start its network service.\n$e'))),
       ),
-    ));
+    );
     return;
   }
   final notifier = Notifier();
@@ -67,6 +72,8 @@ Future<void> main(List<String> args) async {
   shell.onQuit = engine.shutdown;
   state.quitApp = shell.quit;
   shell.beforeHide = () => _closeHintOnce(state);
+  shell.onFocus = state.windowFocused;
+  state.onUnreadChanged = shell.setUnread;
 
   // Start at login is on by default, so contacts can reach this computer.
   // The user can turn it off in Settings.
@@ -108,8 +115,10 @@ Future<void> _closeHintOnce(AppState state) async {
       title: const Text('PopaYap keeps running'),
       content: SizedBox(
         width: 420,
-        child: Text('PopaYap stays open $where, so messages and files from your contacts can arrive.\n\n'
-            'To open it again, click its icon. To stop it, click the icon and select Quit PopaYap.'),
+        child: Text(
+          'PopaYap stays open $where, so messages and files from your contacts can arrive.\n\n'
+          'To open it again, click its icon. To stop it, click the icon and select Quit PopaYap.',
+        ),
       ),
       actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
     ),
@@ -124,11 +133,19 @@ class PopaYapApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     ThemeData theme(Brightness b) => ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E7D6B), brightness: b),
-        );
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E7D6B), brightness: b),
+      fontFamilyFallback: emojiFontFallback,
+    );
     return MaterialApp(
       title: 'PopaYap',
       debugShowCheckedModeBanner: false,
+      // The emoji picker uses Flutter's own material widgets, which need
+      // their localizations next to material_ui's.
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+        fm.DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
       navigatorKey: state.navigatorKey,
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
@@ -151,32 +168,35 @@ class _NameScreenState extends State<_NameScreen> {
     final n = _c.text.trim();
     if (n.isEmpty) return;
     widget.state.node.setName(n);
-    Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => HomeScreen(state: widget.state)));
+    Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => HomeScreen(state: widget.state)));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: SizedBox(
-            width: 380,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Image.asset('assets/logo/logo_256.png', width: 96, height: 96),
-              const SizedBox(height: 16),
-              Text('Welcome to PopaYap', style: Theme.of(context).textTheme.headlineMedium),
-              const SizedBox(height: 8),
-              const Text('Give this computer a name. People you pair with see this name.'),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _c,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'For example: Study Mac', border: OutlineInputBorder()),
-                onSubmitted: (_) => _save(),
-              ),
-              const SizedBox(height: 16),
-              FilledButton(onPressed: _save, child: const Text('Continue')),
-            ]),
-          ),
+    body: Center(
+      child: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Image.asset('assets/logo/logo_256.png', width: 96, height: 96),
+            const SizedBox(height: 16),
+            Text('Welcome to PopaYap', style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: 8),
+            const Text('Give this computer a name. People you pair with see this name.'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _c,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'For example: Study Mac', border: OutlineInputBorder()),
+              onSubmitted: (_) => _save(),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _save, child: const Text('Continue')),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }

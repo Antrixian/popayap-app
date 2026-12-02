@@ -11,12 +11,7 @@ import 'store.dart';
 
 /// Start settings for the engine isolate.
 class EngineConfig {
-  EngineConfig({
-    required this.dataDir,
-    required this.defaultDownloadDir,
-    required this.osName,
-    required this.httpPort,
-  });
+  EngineConfig({required this.dataDir, required this.defaultDownloadDir, required this.osName, required this.httpPort});
   final String dataDir;
   final String defaultDownloadDir;
   final String osName;
@@ -46,33 +41,39 @@ class EngineSnapshot {
   final Map<String, LiveProgress> live;
 
   static final empty = EngineSnapshot(
-      id: '', name: '', port: 0, downloadDir: '', peers: const [], online: const {},
-      nearby: const [], live: const {});
+    id: '',
+    name: '',
+    port: 0,
+    downloadDir: '',
+    peers: const [],
+    online: const {},
+    nearby: const [],
+    live: const {},
+  );
 
   Map<String, Object?> toWire() => {
-        'id': id,
-        'name': name,
-        'port': port,
-        'downloadDir': downloadDir,
-        'peers': [for (final x in peers) x.toJson()],
-        'online': online.toList(),
-        'nearby': [for (final x in nearby) x.toJson()],
-        'live': {for (final e in live.entries) e.key: e.value.toWire()},
-      };
+    'id': id,
+    'name': name,
+    'port': port,
+    'downloadDir': downloadDir,
+    'peers': [for (final x in peers) x.toJson()],
+    'online': online.toList(),
+    'nearby': [for (final x in nearby) x.toJson()],
+    'live': {for (final e in live.entries) e.key: e.value.toWire()},
+  };
 
   static EngineSnapshot fromWire(Map<String, Object?> w) => EngineSnapshot(
-        id: w['id'] as String,
-        name: w['name'] as String,
-        port: w['port'] as int,
-        downloadDir: w['downloadDir'] as String,
-        peers: [for (final x in w['peers'] as List) PairedPeer.fromJson((x as Map).cast())],
-        online: {...(w['online'] as List).cast<String>()},
-        nearby: [for (final x in w['nearby'] as List) PeerInfo.fromJson((x as Map).cast())],
-        live: {
-          for (final e in (w['live'] as Map).entries)
-            e.key as String: LiveProgress.fromWire((e.value as List).cast())
-        },
-      );
+    id: w['id'] as String,
+    name: w['name'] as String,
+    port: w['port'] as int,
+    downloadDir: w['downloadDir'] as String,
+    peers: [for (final x in w['peers'] as List) PairedPeer.fromJson((x as Map).cast())],
+    online: {...(w['online'] as List).cast<String>()},
+    nearby: [for (final x in w['nearby'] as List) PeerInfo.fromJson((x as Map).cast())],
+    live: {
+      for (final e in (w['live'] as Map).entries) e.key as String: LiveProgress.fromWire((e.value as List).cast()),
+    },
+  );
 }
 
 /// The UI side of the engine. The network engine runs in a background
@@ -157,8 +158,7 @@ class EngineClient {
     var answer = false;
     try {
       if (m['kind'] == 'pair') {
-        final r = IncomingPairRequest(
-            peer: PeerInfo.fromJson((m['peer'] as Map).cast()), code: m['code'] as String);
+        final r = IncomingPairRequest(peer: PeerInfo.fromJson((m['peer'] as Map).cast()), code: m['code'] as String);
         answer = await onPairRequest?.call(r) ?? false;
       }
     } catch (_) {}
@@ -213,11 +213,12 @@ class EngineClient {
     return j == null ? null : PairedPeer.fromJson(j.cast());
   }
 
-  Future<void> confirmPair(PairedPeer peer, bool ok) =>
-      _call('confirmPair', {'peer': peer.toJson(), 'ok': ok});
+  Future<void> confirmPair(PairedPeer peer, bool ok) => _call('confirmPair', {'peer': peer.toJson(), 'ok': ok});
   Future<void> unpair(String peerId) => _call('unpair', {'peerId': peerId});
-  Future<void> sendText(String peerId, String text) =>
-      _call('sendText', {'peerId': peerId, 'text': text});
+  Future<void> sendText(String peerId, String text, {String? replyTo}) =>
+      _call('sendText', {'peerId': peerId, 'text': text, 'replyTo': replyTo});
+  Future<void> markRead(String peerId) => _call('markRead', {'peerId': peerId});
+  Future<void> react(String messageId, String? emoji) => _call('react', {'id': messageId, 'emoji': emoji});
   Future<void> retryText(String messageId) => _call('retryText', {'id': messageId});
   Future<void> sendFiles(String peerId, List<String> paths, {List<String>? names}) =>
       _call('sendFiles', {'peerId': peerId, 'paths': paths, 'names': names});
@@ -306,7 +307,10 @@ Future<void> _engineMain(List<Object> args) async {
         port: node.port,
         downloadDir: node.downloadDir().path,
         peers: peers,
-        online: {for (final pp in peers) if (node.isOnline(pp.id)) pp.id},
+        online: {
+          for (final pp in peers)
+            if (node.isOnline(pp.id)) pp.id,
+        },
         nearby: node.unpairedNearby,
         live: node.liveProgress(),
       ).toWire(),
@@ -344,7 +348,11 @@ Future<void> _engineMain(List<Object> args) async {
         case 'unpair':
           await node.unpair(a['peerId'] as String);
         case 'sendText':
-          await node.sendText(a['peerId'] as String, a['text'] as String);
+          await node.sendText(a['peerId'] as String, a['text'] as String, replyTo: a['replyTo'] as String?);
+        case 'markRead':
+          await node.markRead(a['peerId'] as String);
+        case 'react':
+          await node.react(a['id'] as String, a['emoji'] as String?);
         case 'retryText':
           final id = a['id'] as String;
           for (final pp in node.pairedPeers) {
@@ -353,8 +361,11 @@ Future<void> _engineMain(List<Object> args) async {
             }
           }
         case 'sendFiles':
-          await node.sendFiles(a['peerId'] as String, (a['paths'] as List).cast(),
-              names: (a['names'] as List?)?.cast());
+          await node.sendFiles(
+            a['peerId'] as String,
+            (a['paths'] as List).cast(),
+            names: (a['names'] as List?)?.cast(),
+          );
         case 'cancelOffer':
           await node.cancelOffer(a['offerId'] as String);
         case 'acceptOffer':

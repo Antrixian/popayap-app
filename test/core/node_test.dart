@@ -10,6 +10,7 @@ import 'package:popayap/core/identity.dart';
 import 'package:popayap/core/models.dart';
 import 'package:popayap/core/node.dart';
 import 'package:popayap/core/store.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 class TestDevice {
   TestDevice(this.name, this.root, this.identity, this.store, this.port);
@@ -395,5 +396,69 @@ void main() {
     expect(s2.single.status, isNot(MessageStatus.done));
     await src.delete(recursive: true);
   });
-}
 
+  test('reactions go both ways, can change, and wait while offline', () async {
+    await pair(win, mac);
+    final m = await win.node.sendText(mac.node.id, 'Dinner at 7?');
+    await mac.node.react(m.id, '👍');
+    await waitFor(() => win.node.messages(mac.node.id).single.theirReaction == '👍');
+    expect(mac.node.messages(win.node.id).single.myReaction, '👍');
+    expect(mac.node.messages(win.node.id).single.reactionPending, isFalse);
+    await mac.node.react(m.id, '❤️');
+    await waitFor(() => win.node.messages(mac.node.id).single.theirReaction == '❤️');
+    await mac.node.react(m.id, null);
+    await waitFor(() => win.node.messages(mac.node.id).single.theirReaction == null);
+    // Offline: the reaction waits and goes when the peer is back.
+    await win.stop();
+    await mac.node.react(m.id, '😂');
+    expect(mac.node.messages(win.node.id).single.reactionPending, isTrue);
+    await win.start();
+    mac.node.kick(win.node.id);
+    await waitFor(() => win.node.messages(mac.node.id).single.theirReaction == '😂');
+  });
+
+  test('a reply carries the quoted message id', () async {
+    await pair(win, mac);
+    final first = await win.node.sendText(mac.node.id, 'Where are the keys?');
+    await mac.node.sendText(win.node.id, 'On the shelf', replyTo: first.id);
+    await waitFor(() => win.node.messages(mac.node.id).length == 2);
+    final reply = win.node.messages(mac.node.id).last;
+    expect(reply.text, 'On the shelf');
+    expect(reply.replyTo, first.id);
+  });
+
+  test('"seen" reaches the sender after the receiver reads', () async {
+    await pair(win, mac);
+    final m = await win.node.sendText(mac.node.id, 'Seen?');
+    expect(win.node.messages(mac.node.id).single.seenByPeer, isFalse);
+    await mac.node.markRead(win.node.id);
+    await waitFor(() => win.node.messages(mac.node.id).single.seenByPeer);
+    expect(mac.node.messages(win.node.id).single.seen, 2);
+    expect(m.id, win.node.messages(mac.node.id).single.id);
+  });
+
+  test('schema 2 migration keeps old messages and marks them read', () async {
+    final dir = await Directory.systemTemp.createTemp('db');
+    final path = p.join(dir.path, 'popayap.db');
+    // A version-1 database, as 1.1.x made it.
+    final old = sqlite3.open(path);
+    old.execute('''
+      CREATE TABLE messages (
+        id TEXT PRIMARY KEY, peer_id TEXT NOT NULL, outgoing INTEGER NOT NULL,
+        kind TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL,
+        text TEXT, file_name TEXT, file_size INTEGER, file_path TEXT,
+        offer_id TEXT, detail TEXT);
+      INSERT INTO messages VALUES('a', 'p', 0, 'text', 1, 'received', 'old', NULL, NULL, NULL, NULL, NULL);
+      PRAGMA user_version = 1;
+    ''');
+    old.close();
+    final s = Store.open(path);
+    final m = s.message('a')!;
+    expect(m.text, 'old');
+    expect(m.seen, 2);
+    expect(m.myReaction, isNull);
+    expect(s.unreportedReads('p'), isEmpty);
+    s.close();
+    await dir.delete(recursive: true);
+  });
+}
