@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
@@ -22,6 +23,7 @@ class DesktopShell with TrayListener, WindowListener {
   static Future<DesktopShell> init({required bool startHidden}) async {
     await windowManager.ensureInitialized();
     final shell = DesktopShell._();
+    shell._lifecycleListener; // start listening
     windowManager.addListener(shell);
     await windowManager.setPreventClose(true);
     try {
@@ -64,13 +66,37 @@ class DesktopShell with TrayListener, WindowListener {
   }
 
   /// True when the window is visible and has focus.
+  ///
+  /// Three signals must all say "in front": the OS app state (Flutter
+  /// lifecycle "resumed"), the window's own focus events, and a direct
+  /// question to the window. If any one says otherwise (another window is
+  /// in front, the window is minimized or hidden), the answer is false,
+  /// so a popup shows. A popup too many is better than a missed message.
   Future<bool> isActive() async {
+    if (_lifecycle != AppLifecycleState.resumed || !_focused) return false;
     try {
-      return await windowManager.isVisible() && await windowManager.isFocused();
+      return await windowManager.isVisible() &&
+          !await windowManager.isMinimized() &&
+          await windowManager.isFocused();
     } catch (_) {
       return false;
     }
   }
+
+  AppLifecycleState? _lifecycle = SchedulerBinding.instance.lifecycleState;
+  bool _focused = true;
+  late final AppLifecycleListener _lifecycleListener = AppLifecycleListener(
+    onStateChange: (s) => _lifecycle = s,
+  );
+
+  @override
+  void onWindowFocus() => _focused = true;
+
+  @override
+  void onWindowBlur() => _focused = false;
+
+  @override
+  void onWindowMinimize() => _focused = false;
 
   Future<void> show() async {
     await windowManager.show();
