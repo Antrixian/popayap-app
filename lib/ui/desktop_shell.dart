@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 
 import 'package:flutter/scheduler.dart';
@@ -111,6 +112,12 @@ class DesktopShell with TrayListener, WindowListener {
     try {
       await trayManager.destroy();
     } catch (_) {}
+    if (Platform.isWindows) {
+      // Plain exit() can hang on Windows while plugins shut down, which
+      // keeps the program files locked and blocks an update. The database
+      // is already closed, so end the process at once.
+      _terminateProcess(_getCurrentProcess(), 0);
+    }
     exit(0);
   }
 
@@ -147,3 +154,8 @@ class DesktopShell with TrayListener, WindowListener {
     }
   }
 }
+
+final _kernel32 = Platform.isWindows ? ffi.DynamicLibrary.open('kernel32.dll') : null;
+final _getCurrentProcess = _kernel32!.lookupFunction<ffi.IntPtr Function(), int Function()>('GetCurrentProcess');
+final _terminateProcess =
+    _kernel32!.lookupFunction<ffi.Int32 Function(ffi.IntPtr, ffi.Uint32), int Function(int, int)>('TerminateProcess');

@@ -38,9 +38,9 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
-; PopaYap keeps running in the tray. Setup asks the user to quit it
-; (tray icon, Quit PopaYap) before it copies files.
-AppMutex=PopaYapSingleInstance
+; PopaYap keeps running in the tray. The [Code] section below waits for
+; it to quit (mutex PopaYapSingleInstance, see windows/runner/main.cpp)
+; before files are copied.
 CloseApplications=no
 
 [Tasks]
@@ -62,3 +62,102 @@ Filename: "{app}\popayap.exe"; Description: "Open PopaYap"; Flags: nowait postin
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "PopaYap"; Flags: uninsdeletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\PopaYap.PopaYap.Desktop"; Flags: uninsdeletekey dontcreatekey
 Root: HKCU; Subkey: "Software\Classes\CLSID\{{6f0b6a52-8c3e-4d4b-9a8e-2f6f1d6c7b10}"; Flags: uninsdeletekey dontcreatekey
+
+[Code]
+// In-app updates run this installer with /SILENT /UPDATE=1 and then quit
+// the app. Setup then waits for the app to end, ends it after 20 s if it
+// is still running, installs, and opens PopaYap again (also when the
+// install failed, so the user is never left without the app).
+const
+  AppMutexName = 'PopaYapSingleInstance';
+
+var
+  Relaunch: Boolean;
+
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+function WaitForAppToQuit(Seconds: Integer): Boolean;
+var
+  I: Integer;
+begin
+  I := 0;
+  while CheckForMutexes(AppMutexName) and (I < Seconds * 4) do
+  begin
+    Sleep(250);
+    I := I + 1;
+  end;
+  Result := not CheckForMutexes(AppMutexName);
+end;
+
+procedure EndApp;
+var
+  Code: Integer;
+begin
+  Log('PopaYap still running: ending it');
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM popayap.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  WaitForAppToQuit(10);
+end;
+
+function AskUserToQuit(Action: String): Boolean;
+begin
+  Result := True;
+  while CheckForMutexes(AppMutexName) do
+  begin
+    if MsgBox('PopaYap is running. Quit it first: right-click the PopaYap icon in the taskbar tray and choose Quit PopaYap. Then click OK to ' + Action + '.',
+              mbInformation, MB_OKCANCEL) = IDCANCEL then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if IsUpdate or WizardSilent then
+  begin
+    // A silent setup cannot ask, so it ends the app after 20 s.
+    Relaunch := IsUpdate;
+    Log('Waiting for PopaYap to quit');
+    if not WaitForAppToQuit(20) then
+      EndApp;
+    Sleep(500);
+  end
+  else
+    Result := AskUserToQuit('install');
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  if UninstallSilent then
+  begin
+    if not WaitForAppToQuit(20) then
+      EndApp;
+  end
+  else
+    Result := AskUserToQuit('uninstall');
+end;
+
+procedure DeinitializeSetup;
+var
+  Exe: String;
+  Code: Integer;
+begin
+  if not Relaunch then
+    Exit;
+  try
+    Exe := ExpandConstant('{app}\popayap.exe');
+  except
+    Exe := ExpandConstant('{localappdata}\Programs\PopaYap\popayap.exe');
+  end;
+  if FileExists(Exe) and not CheckForMutexes(AppMutexName) then
+  begin
+    Log('Opening ' + Exe);
+    Exec(Exe, '', ExtractFileDir(Exe), SW_SHOWNORMAL, ewNoWait, Code);
+  end;
+end;
