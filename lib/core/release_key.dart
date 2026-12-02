@@ -3,5 +3,8 @@
 /// (repo secret POPAYAP_SIGNING_KEY), and the updater refuses releases
 /// without a valid signature.
 const releaseSigningKeyPem = '''
-PLACEHOLDER
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcCBzJoeODAvaC5aBxrvUj19qBmEQ
+saJ0t9abGKnUDcPAFDyckxLXQX8WmGXs2zJqwlfGNEPBFYFBOdu3sAuiVw==
+-----END PUBLIC KEY-----
 ''';
