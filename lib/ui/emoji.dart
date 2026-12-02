@@ -8,9 +8,11 @@ import 'package:flutter/material.dart' as fm show Material, MaterialType;
 import 'package:material_ui/material_ui.dart';
 
 /// Windows 10's emoji font stops at 2019, so newer emojis show as boxes.
-/// On Windows, PopaYap draws all emojis with the bundled Noto Color Emoji
-/// font. macOS has current emojis, so it keeps Apple's.
-final List<String>? emojiFontFallback = Platform.isWindows ? const ['NotoColorEmoji'] : null;
+/// On Windows, PopaYap draws all emojis with the bundled Twemoji font. It
+/// must be a COLRv0 font: Windows 10 draws COLRv1 fonts (such as today's
+/// Noto Color Emoji) as blanks. CI checks this (--emoji-selftest).
+/// macOS has current emojis, so it keeps Apple's.
+final List<String>? emojiFontFallback = Platform.isWindows ? const ['TwemojiMozilla'] : null;
 
 /// Text style for emoji-only text (picker, reactions, large emojis).
 TextStyle emojiStyle(double size) => TextStyle(fontSize: size, fontFamilyFallback: emojiFontFallback);
@@ -53,7 +55,7 @@ Config emojiPickerConfig(BuildContext context, {double height = 280, int columns
   return Config(
     height: height,
     checkPlatformCompatibility: true,
-    emojiTextStyle: emojiFontFallback == null ? null : const TextStyle(fontFamily: 'NotoColorEmoji'),
+    emojiTextStyle: emojiFontFallback == null ? null : const TextStyle(fontFamily: 'TwemojiMozilla'),
     emojiViewConfig: EmojiViewConfig(
       columns: columns,
       emojiSizeMax: 26,

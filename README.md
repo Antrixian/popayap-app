@@ -76,4 +76,4 @@ Set the version in `pubspec.yaml` (for example `1.0.1`) on `main`. Then open the
 
 [MIT](LICENSE)
 
-PopaYap includes the Noto Color Emoji font (SIL Open Font License 1.1, see [assets/fonts/OFL.txt](assets/fonts/OFL.txt)).
+On Windows, PopaYap draws emojis with the Twemoji Mozilla font. Emoji graphics by [Twemoji](https://github.com/jdecked/twemoji), licensed CC-BY 4.0. See [assets/fonts/TWEMOJI-LICENSE.md](assets/fonts/TWEMOJI-LICENSE.md).

@@ -14,7 +14,6 @@ Future<void> runEmojiSelfTest(String outDir) async {
   final report = StringBuffer();
   for (final (name, fallback) in [
     ('system', const <String>[]),
-    ('noto', const ['NotoColorEmoji']),
     ('twemoji', const ['TwemojiMozilla']),
   ]) {
     try {

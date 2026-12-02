@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -233,6 +235,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 onPressed: () => launchUrl(Uri.parse(projectPage)),
                 child: const Text('Website, source code and license'),
               ),
+              if (Platform.isWindows)
+                Text(
+                  'Emoji graphics by Twemoji (CC-BY 4.0)',
+                  style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12),
+                ),
               Text(
                 'This device ID: ${node.id.substring(0, 8)}',
                 style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12),
