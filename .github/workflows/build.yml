@@ -49,7 +49,9 @@ jobs:
 
   windows:
     needs: test
-    runs-on: windows-latest
+    # Windows Server 2022 is built like Windows 10, which most users of
+    # PopaYap on Windows run (it cannot draw COLRv1 emoji fonts, for example).
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -85,6 +87,22 @@ jobs:
             echo "Build attempt $i failed; retrying in 20 s"; sleep 20
           done
           exit 1
+      # The bundled emoji font must draw in colour on Windows 10. A font
+      # Windows cannot draw shows blank emojis (seen in 1.2.0 with COLRv1).
+      - name: Test that emojis draw on Windows
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'emoji'
+          $p = Start-Process build/windows/x64/runner/Release/popayap.exe -ArgumentList '--emoji-selftest', $out -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'self-test did not finish' }
+          Get-Content (Join-Path $out 'result.txt')
+          $r = @{}; Get-Content (Join-Path $out 'result.txt') | ForEach-Object { $a = $_ -split ' '; $r[$a[0]] = $a[1] }
+          if ([int]$r['twemoji'] -lt 3000) { throw "bundled emoji font draws no colour: $($r['twemoji'])" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emoji-selftest
+          path: ${{ runner.temp }}/emoji
       - name: Add the Visual C++ runtime so the app runs on a fresh Windows 10
         shell: pwsh
         run: |
