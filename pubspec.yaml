@@ -72,6 +72,9 @@ flutter:
     - family: NotoColorEmoji
       fonts:
         - asset: assets/fonts/NotoColorEmoji.ttf
+    - family: TwemojiMozilla
+      fonts:
+        - asset: assets/fonts/TwemojiMozilla.ttf
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
