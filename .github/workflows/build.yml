@@ -103,6 +103,15 @@ jobs:
         with:
           name: emoji-selftest
           path: ${{ runner.temp }}/emoji
+      # v2 transport (Phase 0): 1 GB over a local WebRTC data channel.
+      - name: Test WebRTC data channel on Windows
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'webrtc'
+          $p = Start-Process build/windows/x64/runner/Release/popayap.exe -ArgumentList '--webrtc-selftest', $out, '1024' -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'WebRTC self-test did not finish' }
+          Get-Content (Join-Path $out 'result.txt')
+          if (-not (Select-String -Path (Join-Path $out 'result.txt') -Pattern '^ok 1' -Quiet)) { throw 'WebRTC self-test failed' }
       - name: Add the Visual C++ runtime so the app runs on a fresh Windows 10
         shell: pwsh
         run: |
@@ -231,6 +240,18 @@ jobs:
             echo "Build attempt $i failed; retrying in 20 s"; sleep 20
           done
           exit 1
+      # v2 transport (Phase 0): 1 GB over a local WebRTC data channel.
+      - name: Test WebRTC data channel on macOS
+        run: |
+          out="$RUNNER_TEMP/webrtc"
+          app=build/macos/Build/Products/Release/PopaYap.app/Contents/MacOS/PopaYap
+          [ -x "$app" ] || app=$(ls build/macos/Build/Products/Release/*.app/Contents/MacOS/* | head -1)
+          "$app" --webrtc-selftest "$out" 1024 &
+          pid=$!
+          for i in $(seq 1 300); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          kill -0 $pid 2>/dev/null && { kill $pid; echo 'WebRTC self-test did not finish'; exit 1; }
+          cat "$out/result.txt"
+          grep -q '^ok 1' "$out/result.txt"
       - name: Zip the app
         run: |
           cd build/macos/Build/Products/Release

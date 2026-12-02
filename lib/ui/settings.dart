@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_state.dart';
 import 'autostart.dart';
 import 'update_ui.dart';
+import 'video_test.dart';
 import '../core/updater.dart';
 
 import 'package:url_launcher/url_launcher.dart';
@@ -165,6 +166,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   value: widget.state.popupText,
                   onChanged: (v) => setState(() => widget.state.setPopupText(v)),
                 ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: () => showVideoTestDialog(context),
+                  child: const Text('Test camera, microphone and call speed (preview)'),
+                ),
+              ),
               const SizedBox(height: 8),
               const Text('Paired devices'),
               if (peers.isEmpty) const Text('None'),

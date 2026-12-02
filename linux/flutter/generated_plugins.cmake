@@ -6,6 +6,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
   emoji_picker_flutter
   file_selector_linux
+  flutter_webrtc
   pasteboard
   screen_retriever_linux
   tray_manager

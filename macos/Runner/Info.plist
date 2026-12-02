@@ -4,6 +4,10 @@
 <dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>PopaYap finds your family's computers on this Wi-Fi and sends messages and files to them.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>PopaYap uses the camera for video calls with your paired contacts.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>PopaYap uses the microphone for calls with your paired contacts.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleExecutable</key>
