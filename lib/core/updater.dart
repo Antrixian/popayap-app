@@ -82,8 +82,8 @@ class UpdateException implements Exception {
 /// and starts a small script that replaces the app after it quits.
 class Updater {
   Updater({HttpClient? client, String? assetNameOverride, this.apiBase = 'https://api.github.com'})
-      : _client = client ?? HttpClient(),
-        _assetOverride = assetNameOverride;
+    : _client = client ?? HttpClient(),
+      _assetOverride = assetNameOverride;
   final HttpClient _client;
   final String? _assetOverride;
 
@@ -95,10 +95,18 @@ class Updater {
   static bool get supported => Platform.isWindows || Platform.isMacOS;
 
   static String? get assetName => Platform.isWindows
-      ? 'PopaYap-windows-x64.zip'
+      ? (installedWithSetup ? windowsSetupAsset : 'PopaYap-windows-x64.zip')
       : Platform.isMacOS
       ? 'PopaYap-macos.zip'
       : null;
+
+  static const windowsSetupAsset = 'PopaYap-windows-setup.exe';
+
+  /// True when this Windows copy came from the installer (its uninstaller
+  /// sits next to popayap.exe). Such copies update by running the new
+  /// installer, which needs no script.
+  static bool get installedWithSetup =>
+      Platform.isWindows && File(p.join(p.dirname(Platform.resolvedExecutable), 'unins000.exe')).existsSync();
 
   /// The newest release, or null when none is published yet.
   Future<ReleaseInfo?> latest() async {
@@ -196,18 +204,28 @@ class Updater {
     return utf8.decodeStream(res);
   }
 
-  /// Starts the install script. The script waits until this app quits,
-  /// replaces the app files, and opens PopaYap again. The caller must quit
-  /// the app right after this returns.
+  /// Starts the installer (Windows, installed copy) or the install script
+  /// (zip copy, macOS). It waits until this app quits, replaces the app
+  /// files, and opens PopaYap again. The caller must quit the app right
+  /// after this returns.
   static Future<void> startInstall(File zip) async {
     final work = await Directory.systemTemp.createTemp('popayap_install_');
-    if (Platform.isWindows) {
+    if (Platform.isWindows && p.basename(zip.path) == windowsSetupAsset) {
+      // The installer waits until this app quits (or ends it after 20 s),
+      // replaces the files and opens PopaYap again. /SILENT shows only a
+      // progress window. Its own log goes to %TEMP%\popayap_setup.log.
+      await _logWindows('starting installer ${zip.path}');
+      await Process.start(zip.path, [
+        '/SILENT',
+        '/SUPPRESSMSGBOXES',
+        '/NORESTART',
+        '/UPDATE=1',
+        '/LOG=${p.join(Directory.systemTemp.path, 'popayap_setup.log')}',
+      ], mode: ProcessStartMode.detached);
+    } else if (Platform.isWindows) {
       final script = File(p.join(work.path, 'update.ps1'));
       await script.writeAsString(windowsScript);
-      try {
-        await File(p.join(Directory.systemTemp.path, 'popayap_update.log'))
-            .writeAsString('${DateTime.now().toIso8601String()} app $appVersion: starting install script\n');
-      } catch (_) {}
+      await _logWindows('starting install script');
       await Process.start('powershell.exe', [
         '-NoProfile',
         '-ExecutionPolicy',
@@ -245,6 +263,14 @@ class Updater {
     } else {
       throw UpdateException('Updates in the app work on Windows and macOS only.');
     }
+  }
+
+  /// Starts %TEMP%\popayap_update.log, so a failed update leaves a trace.
+  static Future<void> _logWindows(String what) async {
+    try {
+      await File(p.join(Directory.systemTemp.path, 'popayap_update.log'))
+          .writeAsString('${DateTime.now().toIso8601String()} app $appVersion: $what\n');
+    } catch (_) {}
   }
 
   static const windowsScript = r'''

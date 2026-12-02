@@ -137,6 +137,43 @@ jobs:
           if (-not (Test-Path (Join-Path $dest 'data/flutter_assets'))) { throw 'data folder missing' }
           if (-not (Test-Path (Join-Path $dest 'keep.txt'))) { throw 'other files were removed' }
           Write-Host 'Update script OK'
+      # The in-app update on an installed copy runs the new installer with
+      # /UPDATE=1 while the old app may still be running. Test that path.
+      - name: Test the installer and the installer update
+        shell: pwsh
+        run: |
+          $setup = Resolve-Path PopaYap-windows-setup.exe
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\PopaYap'
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+          $p.WaitForExit()
+          if ($p.ExitCode -ne 0) { throw "first install failed: $($p.ExitCode)" }
+          foreach ($f in 'popayap.exe','unins000.exe','flutter_windows.dll') {
+            if (-not (Test-Path (Join-Path $app $f))) { throw "$f missing after install" }
+          }
+          Remove-Item (Join-Path $app 'flutter_windows.dll')
+          # A copy of Windows PowerShell named popayap.exe holds the app's
+          # single-instance mutex and never quits by itself.
+          $standin = Join-Path $env:RUNNER_TEMP 'standin'
+          New-Item -ItemType Directory $standin | Out-Null
+          Copy-Item "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" (Join-Path $standin 'popayap.exe')
+          $old = Start-Process (Join-Path $standin 'popayap.exe') -ArgumentList '-NoProfile','-Command','$m = New-Object Threading.Mutex($true, ''PopaYapSingleInstance''); Start-Sleep 600' -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 5
+          if ($old.HasExited) { throw 'stand-in did not start' }
+          $log = Join-Path $env:RUNNER_TEMP 'popayap_setup.log'
+          $t = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process $setup -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/UPDATE=1',"/LOG=$log" -PassThru
+          $p.WaitForExit()
+          Write-Host "update took $([int]$t.Elapsed.TotalSeconds) s, exit $($p.ExitCode)"
+          Get-Content $log | Select-String 'PopaYap|Opening|Exception|Error' | ForEach-Object { Write-Host $_ }
+          if ($p.ExitCode -ne 0) { throw 'update failed' }
+          if (-not $old.HasExited) { throw 'old app was not ended' }
+          if (-not (Test-Path (Join-Path $app 'flutter_windows.dll'))) { throw 'files were not replaced' }
+          if (-not (Select-String -Path $log -Pattern 'Opening .*popayap.exe' -Quiet)) { throw 'PopaYap was not opened again' }
+          Start-Sleep -Seconds 5
+          $running = Get-Process popayap -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
+          Write-Host "PopaYap running after update: $([bool]$running)"
+          $running | Stop-Process -Force -ErrorAction SilentlyContinue
+          Write-Host 'Installer update OK'
       - uses: actions/upload-artifact@v4
         with:
           name: PopaYap-windows-x64
