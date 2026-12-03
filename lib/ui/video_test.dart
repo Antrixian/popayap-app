@@ -121,7 +121,7 @@ class _VideoTestDialogState extends State<_VideoTestDialog> {
         final kind = r.values['kind'] ?? r.values['mediaType'];
         if (r.type == 'media-source' && kind == 'audio') {
           final l = _meter.read(r.values);
-          if (l != null && mounted) setState(() => _micLevel = l);
+          if (mounted) setState(() => _micLevel = l ?? _micLevel);
         }
       }
       final reports = await b.getStats();
@@ -152,6 +152,7 @@ class _VideoTestDialogState extends State<_VideoTestDialog> {
     _remote.srcObject = null;
     _lastFrames = null;
     _returnedAudio = null;
+    _meter.reset();
     if (mounted) {
       setState(() {
         _calling = false;
@@ -238,7 +239,13 @@ class _VideoTestDialogState extends State<_VideoTestDialog> {
                     child: LinearProgressIndicator(value: _micLevel == null ? 0 : _shown(_micLevel!)),
                   ),
                   const SizedBox(width: 8),
-                  Text(_micLevel == null ? '' : (_micLevel! < 0.01 ? 'silent: speak, or pick another microphone' : 'hearing you')),
+                  Flexible(
+                    child: Text(_meter.delivering == false
+                        ? 'no sound from the device'
+                        : _micLevel == null
+                            ? ''
+                            : (_micLevel! < 0.01 ? 'silent: speak, or pick another microphone' : 'hearing you')),
+                  ),
                 ],
               ),
             ],
@@ -249,6 +256,20 @@ class _VideoTestDialogState extends State<_VideoTestDialog> {
                     : 'Automatic (${_labelOf(_mics, _autoMic!)})'),
             _devicePicker('Speaker', _speakers, _speaker, AudioDevices.speakerKey,
                 autoLabel: 'Automatic (system default)'),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Echo cancellation (turn off if the microphone level stays empty)'),
+              value: AudioDevices.echoCancel(widget.node),
+              onChanged: (v) async {
+                await widget.node.setSetting(AudioDevices.echoKey, (v ?? true) ? 'on' : 'off');
+                setState(() {});
+                if (_calling) {
+                  await _stopCall();
+                  await _startCall();
+                }
+              },
+            ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
