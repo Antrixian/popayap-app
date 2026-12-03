@@ -219,6 +219,20 @@ void main() {
     expect(got.single.outgoing, isFalse);
   });
 
+  test('call signals reach the paired peer and need pairing', () async {
+    await pair(win, mac);
+    final got = <(String, Map<String, Object?>)>[];
+    mac.node.onCallSignal = (from, sig) => got.add((from, sig));
+    await win.node.sendCallSignal(mac.node.id, {'t': 'offer', 'id': 'c1', 'sdp': 'v=0'});
+    expect(got.single.$1, win.node.id);
+    expect(got.single.$2['sdp'], 'v=0');
+    // No calls to a device that is not paired.
+    expect(() => win.node.sendCallSignal('0' * 64, {'t': 'offer', 'id': 'c2'}), throwsA(isA<NodeException>()));
+    // A peer without call support answers 501, which the sender sees as an error.
+    mac.node.onCallSignal = null;
+    expect(() => win.node.sendCallSignal(mac.node.id, {'t': 'offer', 'id': 'c3'}), throwsA(isA<NodeException>()));
+  });
+
   test('an unpaired device cannot send', () async {
     final third = await TestDevice.create('Third');
     try {

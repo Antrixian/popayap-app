@@ -344,10 +344,25 @@ class _ChatViewState extends State<_ChatView> {
                     leading: Icon(_osIcon(widget.peer.info.os), size: 32),
                     title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text(online ? 'Online' : 'Offline. Messages and files wait and go when it is online.'),
-                    trailing: IconButton(
-                      tooltip: 'Search this chat (${Platform.isMacOS ? 'Cmd' : 'Ctrl'}+F)',
-                      icon: const Icon(Icons.search),
-                      onPressed: _searching ? _closeSearch : _openSearch,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: online ? 'Call' : 'Calls work when $name is online',
+                          icon: const Icon(Icons.call),
+                          onPressed: online ? () => widget.state.calls.start(widget.peer.id, withVideo: false) : null,
+                        ),
+                        IconButton(
+                          tooltip: online ? 'Video call' : 'Calls work when $name is online',
+                          icon: const Icon(Icons.videocam),
+                          onPressed: online ? () => widget.state.calls.start(widget.peer.id, withVideo: true) : null,
+                        ),
+                        IconButton(
+                          tooltip: 'Search this chat (${Platform.isMacOS ? 'Cmd' : 'Ctrl'}+F)',
+                          icon: const Icon(Icons.search),
+                          onPressed: _searching ? _closeSearch : _openSearch,
+                        ),
+                      ],
                     ),
                   ),
                 ),

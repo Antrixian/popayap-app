@@ -105,6 +105,7 @@ class EngineClient {
   Future<bool> Function(IncomingPairRequest request)? onPairRequest;
   void Function(String peerId)? onIncomingMessage;
   void Function(String event, String peerId)? onEvent;
+  void Function(String peerId, Map<String, Object?> signal)? onCallSignal;
 
   final Map<int, Completer<Object?>> _pending = {};
   var _nextCall = 0;
@@ -158,6 +159,8 @@ class EngineClient {
         onIncomingMessage?.call(m['peerId'] as String);
       case 'event':
         onEvent?.call(m['event'] as String, m['peerId'] as String);
+      case 'callSignal':
+        onCallSignal?.call(m['peerId'] as String, (m['signal'] as Map).cast<String, Object?>());
       case 'ask':
         _answer(m);
     }
@@ -228,6 +231,8 @@ class EngineClient {
       _call('sendText', {'peerId': peerId, 'text': text, 'replyTo': replyTo});
   Future<void> markRead(String peerId) => _call('markRead', {'peerId': peerId});
   Future<void> react(String messageId, String? emoji) => _call('react', {'id': messageId, 'emoji': emoji});
+  Future<void> sendCallSignal(String peerId, Map<String, Object?> signal) =>
+      _call('callSignal', {'peerId': peerId, 'signal': signal});
   Future<void> retryText(String messageId) => _call('retryText', {'id': messageId});
   Future<void> sendFiles(String peerId, List<String> paths, {List<String>? names}) =>
       _call('sendFiles', {'peerId': peerId, 'paths': paths, 'names': names});
@@ -305,6 +310,7 @@ Future<void> _engineMain(List<Object> args) async {
 
   node.onIncomingMessage = (m) => toUi.send({'type': 'incoming', 'peerId': m.peerId});
   node.onEvent = (e, peerId) => toUi.send({'type': 'event', 'event': e, 'peerId': peerId});
+  node.onCallSignal = (peerId, signal) => toUi.send({'type': 'callSignal', 'peerId': peerId, 'signal': signal});
 
   void sendSnapshot() {
     final peers = node.pairedPeers;
@@ -358,6 +364,8 @@ Future<void> _engineMain(List<Object> args) async {
           await node.unpair(a['peerId'] as String);
         case 'sendText':
           await node.sendText(a['peerId'] as String, a['text'] as String, replyTo: a['replyTo'] as String?);
+        case 'callSignal':
+          await node.sendCallSignal(a['peerId'] as String, (a['signal'] as Map).cast<String, Object?>());
         case 'markRead':
           await node.markRead(a['peerId'] as String);
         case 'react':
