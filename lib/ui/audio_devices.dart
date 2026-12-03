@@ -14,7 +14,13 @@ import '../core/engine.dart';
 /// default. On a laptop the first one can be a silent input (for example
 /// "Stereo Mix" or an unplugged jack), so the other side hears nothing.
 class AudioDevices {
-  static const micKey = 'micId', speakerKey = 'speakerId';
+  static const micKey = 'micId', speakerKey = 'speakerId', echoKey = 'echoCancel';
+
+  /// Echo cancellation, on unless the user turned it off. On Windows the
+  /// call library may hand echo cancellation to the Windows "voice
+  /// capture" filter, which records nothing with some sound drivers; then
+  /// turning it off makes the microphone work.
+  static bool echoCancel(EngineClient node) => node.store.getSetting(echoKey) != 'off';
 
   static Future<List<MediaDeviceInfo>> _all() async {
     try {
@@ -54,21 +60,25 @@ class AudioDevices {
 
   /// getUserMedia 'audio' value for [micId]. Windows reads the input from
   /// optional.sourceId; macOS reads it from deviceId.
-  static Object audioConstraint(String? micId) {
-    if (micId == null) return true;
-    return Platform.isWindows
-        ? {
-            'optional': [
-              {'sourceId': micId}
-            ]
-          }
-        : {'deviceId': micId};
+  static Object audioConstraint(String? micId, {bool echoCancel = true}) {
+    if (micId == null && echoCancel) return true;
+    return {
+      if (micId != null && Platform.isWindows)
+        'optional': [
+          {'sourceId': micId}
+        ],
+      if (micId != null && !Platform.isWindows) 'deviceId': micId,
+      'echoCancellation': echoCancel,
+      'noiseSuppression': true,
+      'autoGainControl': true,
+    };
   }
 
   /// Opens camera and/or microphone with the chosen microphone.
   static Future<MediaStream> open(EngineClient node, {Object video = false}) async {
     final mic = await pickMic(node);
-    return navigator.mediaDevices.getUserMedia({'audio': audioConstraint(mic), 'video': video});
+    return navigator.mediaDevices
+        .getUserMedia({'audio': audioConstraint(mic, echoCancel: echoCancel(node)), 'video': video});
   }
 
   /// Sends call sound to the saved speaker, if one is saved.
@@ -84,9 +94,23 @@ class AudioDevices {
 /// Sound level 0..1 from WebRTC stats. Uses 'audioLevel' where the
 /// platform reports it, else the change in totalAudioEnergy over time.
 class SoundLevel {
-  num? _energy, _duration;
+  num? _energy, _duration, _lastDuration;
+
+  /// For a microphone: true while sound samples come from the device (even
+  /// silence), false when the device delivers nothing. Null if unknown.
+  bool? delivering;
+
+  void reset() {
+    _energy = _duration = _lastDuration = null;
+    delivering = null;
+  }
 
   double? read(Map<dynamic, dynamic> v) {
+    final dur = v['totalSamplesDuration'];
+    if (dur is num) {
+      if (_lastDuration != null) delivering = dur > _lastDuration!;
+      _lastDuration = dur;
+    }
     final level = v['audioLevel'];
     if (level is num) return level.toDouble().clamp(0, 1);
     final e = v['totalAudioEnergy'], d = v['totalSamplesDuration'];

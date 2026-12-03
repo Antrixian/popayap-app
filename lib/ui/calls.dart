@@ -54,6 +54,7 @@ class CallController extends ChangeNotifier {
   /// stats arrive. [soundArriving] is false when no sound packets come in.
   double? micLevel, inLevel;
   bool soundArriving = false;
+  bool? get micDelivering => _micMeter.delivering;
   final _micMeter = SoundLevel(), _inMeter = SoundLevel();
   num? _lastAudioBytes;
 
@@ -301,6 +302,8 @@ class CallController extends ChangeNotifier {
     startedAt = null;
     stats = '';
     micLevel = inLevel = null;
+    _micMeter.reset();
+    _inMeter.reset();
     soundArriving = false;
     _lastAudioBytes = null;
     _offer = null;
@@ -442,7 +445,13 @@ class CallScreen extends StatelessWidget {
                       Text('Video in: ${c.stats}', style: const TextStyle(color: Color(0xAAFFFFFF), fontSize: 12)),
                     if (c.phase == CallPhase.active) ...[
                       const SizedBox(height: 8),
-                      _Meter(label: 'Your mic', level: c.micOn ? c.micLevel : 0, note: c.micOn ? null : 'muted'),
+                      _Meter(
+                        label: 'Your mic',
+                        level: c.micOn ? c.micLevel : 0,
+                        note: !c.micOn
+                            ? 'muted'
+                            : (c.micDelivering == false ? 'no sound from the device (see Settings)' : null),
+                      ),
                       _Meter(
                         label: 'Their sound',
                         level: c.inLevel,

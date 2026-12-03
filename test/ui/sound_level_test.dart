@@ -18,4 +18,15 @@ void main() {
   test('no level fields gives null', () {
     expect(SoundLevel().read({'bytesReceived': 10}), isNull);
   });
+
+  test('a microphone that delivers no samples is detected', () {
+    final m = SoundLevel();
+    m.read({'audioLevel': 0, 'totalSamplesDuration': 0});
+    m.read({'audioLevel': 0, 'totalSamplesDuration': 0});
+    expect(m.delivering, isFalse);
+    m.read({'audioLevel': 0, 'totalSamplesDuration': 1.0});
+    expect(m.delivering, isTrue);
+    m.reset();
+    expect(m.delivering, isNull);
+  });
 }
