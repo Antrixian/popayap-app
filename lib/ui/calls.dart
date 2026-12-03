@@ -5,6 +5,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/engine.dart';
+import '../core/sdp.dart';
 import 'audio_devices.dart';
 import 'notifier.dart';
 import 'sounds.dart';
@@ -69,7 +70,7 @@ class CallController extends ChangeNotifier {
   Timer? _ringTimer, _ringSound, _statsTimer, _clock;
   Future<void> _sendChain = Future.value();
   Route<void>? _route;
-  num? _lastFrames;
+  num? _lastFrames, _lastVideoBytes;
 
   bool get busy => phase != null && phase != CallPhase.ended;
   String get peerName => (peerId == null ? null : node.peer(peerId!)?.info.name) ?? 'Contact';
@@ -84,7 +85,8 @@ class CallController extends ChangeNotifier {
     try {
       await _openPeerConnection();
       await _addLocalMedia(video: withVideo);
-      final offer = await _pc!.createOffer();
+      final made = await _pc!.createOffer();
+      final offer = RTCSessionDescription(preferVideoCodec(made.sdp ?? '', 'VP8'), made.type);
       await _pc!.setLocalDescription(offer);
       await _send({'t': 'offer', 'video': withVideo, 'sdp': offer.sdp});
       _ringTimer = Timer(_ringFor, () => _end('No answer', notifyPeer: true));
@@ -106,7 +108,8 @@ class CallController extends ChangeNotifier {
       await _pc!.setRemoteDescription(RTCSessionDescription(offer['sdp'] as String, 'offer'));
       _remoteSet = true;
       await _addLocalMedia(video: withVideo && video);
-      final answer = await _pc!.createAnswer();
+      final made = await _pc!.createAnswer();
+      final answer = RTCSessionDescription(preferVideoCodec(made.sdp ?? '', 'VP8'), made.type);
       await _pc!.setLocalDescription(answer);
       await _send({'t': 'answer', 'sdp': answer.sdp});
       await _flushIce();
@@ -268,7 +271,12 @@ class CallController extends ChangeNotifier {
     final pc = _pc;
     if (pc == null) return;
     try {
-      for (final r in await pc.getStats()) {
+      final reports = await pc.getStats();
+      final codecs = <String, String>{
+        for (final r in reports)
+          if (r.type == 'codec') r.id: '${r.values['mimeType'] ?? ''}'.replaceFirst('video/', ''),
+      };
+      for (final r in reports) {
         final kind = r.values['kind'] ?? r.values['mediaType'];
         if (r.type == 'media-source' && kind == 'audio') {
           micLevel = _micMeter.read(r.values) ?? micLevel;
@@ -282,7 +290,16 @@ class CallController extends ChangeNotifier {
           final frames = r.values['framesDecoded'] as num?;
           final fps = (frames != null && _lastFrames != null) ? ((frames - _lastFrames!) / 2).round() : null;
           _lastFrames = frames;
-          stats = '${r.values['frameWidth'] ?? '?'} x ${r.values['frameHeight'] ?? '?'}, ${fps ?? '?'} fps';
+          final bytes = r.values['bytesReceived'] as num?;
+          final arriving = bytes != null && _lastVideoBytes != null && bytes > _lastVideoBytes!;
+          _lastVideoBytes = bytes;
+          final codec = codecs[r.values['codecId']] ?? '';
+          final received = r.values['framesReceived'] as num?;
+          stats = !arriving && _lastFrames != null && fps == 0
+              ? 'nothing arriving'
+              : (received != null && received > 0 && (frames ?? 0) == 0)
+                  ? 'arriving ($codec) but not decoding'
+                  : '${r.values['frameWidth'] ?? '?'} x ${r.values['frameHeight'] ?? '?'}, ${fps ?? '?'} fps $codec';
           notifyListeners();
         }
       }
@@ -310,6 +327,7 @@ class CallController extends ChangeNotifier {
     _pendingIce.clear();
     _remoteSet = false;
     _lastFrames = null;
+    _lastVideoBytes = null;
     notifyListeners();
   }
 
