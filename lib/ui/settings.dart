@@ -170,8 +170,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                  onPressed: () => showVideoTestDialog(context),
-                  child: const Text('Test camera, microphone and call speed (preview)'),
+                  onPressed: () => showVideoTestDialog(context, widget.state.node),
+                  child: const Text('Microphone, speaker and camera (test and choose)'),
                 ),
               ),
               const SizedBox(height: 8),

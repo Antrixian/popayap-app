@@ -5,6 +5,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/engine.dart';
+import 'audio_devices.dart';
 import 'notifier.dart';
 import 'sounds.dart';
 
@@ -48,6 +49,13 @@ class CallController extends ChangeNotifier {
   DateTime? startedAt;
   String status = '';
   String stats = '';
+
+  /// Sound levels 0..1 for the meters on the call screen. Null until
+  /// stats arrive. [soundArriving] is false when no sound packets come in.
+  double? micLevel, inLevel;
+  bool soundArriving = false;
+  final _micMeter = SoundLevel(), _inMeter = SoundLevel();
+  num? _lastAudioBytes;
 
   RTCVideoRenderer? localView;
   RTCVideoRenderer? remoteView;
@@ -225,10 +233,8 @@ class CallController extends ChangeNotifier {
   Future<void> _addLocalMedia({required bool video}) async {
     // Plain numbers: the macOS plugin ignores {'ideal': n} with a number,
     // which gave 640 x 480 in the Phase 0 test.
-    _local = await navigator.mediaDevices.getUserMedia({
-      'audio': true,
-      'video': video ? {'width': 1280, 'height': 720, 'frameRate': 30} : false,
-    });
+    _local = await AudioDevices.open(node, video: video ? {'width': 1280, 'height': 720, 'frameRate': 30} : false);
+    await AudioDevices.applySpeaker(node);
     if (!video) this.video = false;
     localView?.srcObject = video ? _local : null;
     for (final t in _local!.getTracks()) {
@@ -259,10 +265,19 @@ class CallController extends ChangeNotifier {
 
   Future<void> _readStats() async {
     final pc = _pc;
-    if (pc == null || !video) return;
+    if (pc == null) return;
     try {
       for (final r in await pc.getStats()) {
-        if (r.type == 'inbound-rtp' && r.values['kind'] == 'video') {
+        final kind = r.values['kind'] ?? r.values['mediaType'];
+        if (r.type == 'media-source' && kind == 'audio') {
+          micLevel = _micMeter.read(r.values) ?? micLevel;
+        } else if (r.type == 'inbound-rtp' && kind == 'audio') {
+          inLevel = _inMeter.read(r.values) ?? inLevel;
+          final bytes = r.values['bytesReceived'] as num?;
+          soundArriving = bytes != null && _lastAudioBytes != null && bytes > _lastAudioBytes!;
+          _lastAudioBytes = bytes;
+          notifyListeners();
+        } else if (video && r.type == 'inbound-rtp' && kind == 'video') {
           final frames = r.values['framesDecoded'] as num?;
           final fps = (frames != null && _lastFrames != null) ? ((frames - _lastFrames!) / 2).round() : null;
           _lastFrames = frames;
@@ -285,6 +300,9 @@ class CallController extends ChangeNotifier {
     hasRemoteVideo = false;
     startedAt = null;
     stats = '';
+    micLevel = inLevel = null;
+    soundArriving = false;
+    _lastAudioBytes = null;
     _offer = null;
     _pendingIce.clear();
     _remoteSet = false;
@@ -422,6 +440,15 @@ class CallScreen extends StatelessWidget {
                     Text(c.status, style: const TextStyle(color: white, fontSize: 16)),
                     if (c.stats.isNotEmpty)
                       Text('Video in: ${c.stats}', style: const TextStyle(color: Color(0xAAFFFFFF), fontSize: 12)),
+                    if (c.phase == CallPhase.active) ...[
+                      const SizedBox(height: 8),
+                      _Meter(label: 'Your mic', level: c.micOn ? c.micLevel : 0, note: c.micOn ? null : 'muted'),
+                      _Meter(
+                        label: 'Their sound',
+                        level: c.inLevel,
+                        note: c.soundArriving ? null : 'nothing arriving',
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -490,4 +517,44 @@ class CallScreen extends StatelessWidget {
           ],
         ),
       );
+}
+
+/// A small sound level bar for the call screen.
+class _Meter extends StatelessWidget {
+  const _Meter({required this.label, required this.level, this.note});
+  final String label;
+  final double? level;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    const dim = Color(0xAAFFFFFF);
+    // Speech levels are small numbers; a square root makes them visible.
+    final shown = level == null ? 0.0 : (level! <= 0 ? 0.0 : (level! > 1 ? 1.0 : sqrt(level!)));
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(width: 90, child: Text(label, style: const TextStyle(color: dim, fontSize: 12))),
+          Container(
+            width: 120,
+            height: 6,
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(3)),
+            child: FractionallySizedBox(
+              widthFactor: shown,
+              child: Container(
+                decoration: BoxDecoration(color: const Color(0xFF4CAF50), borderRadius: BorderRadius.circular(3)),
+              ),
+            ),
+          ),
+          if (note != null) ...[
+            const SizedBox(width: 8),
+            Text(note!, style: const TextStyle(color: dim, fontSize: 12)),
+          ],
+        ],
+      ),
+    );
+  }
 }
