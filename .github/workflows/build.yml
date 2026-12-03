@@ -103,6 +103,15 @@ jobs:
         with:
           name: emoji-selftest
           path: ${{ runner.temp }}/emoji
+      # Privacy rule P8: data key in DPAPI, encrypted database and device key.
+      - name: Test encrypted storage on Windows
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'vault'
+          $p = Start-Process build/windows/x64/runner/Release/popayap.exe -ArgumentList '--vault-selftest', $out -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'vault self-test did not finish' }
+          Get-Content (Join-Path $out 'result.txt')
+          if (-not (Select-String -Path (Join-Path $out 'result.txt') -Pattern '^ok 1' -Quiet)) { throw 'vault self-test failed' }
       # v2 transport (Phase 0): 1 GB over a local WebRTC data channel.
       - name: Test WebRTC data channel on Windows
         shell: pwsh
@@ -240,6 +249,17 @@ jobs:
             echo "Build attempt $i failed; retrying in 20 s"; sleep 20
           done
           exit 1
+      # Privacy rule P8: data key in the Keychain, encrypted database and device key.
+      - name: Test encrypted storage on macOS
+        run: |
+          out="$RUNNER_TEMP/vault"
+          app=build/macos/Build/Products/Release/PopaYap.app/Contents/MacOS/PopaYap
+          "$app" --vault-selftest "$out" &
+          pid=$!
+          for i in $(seq 1 120); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          kill -0 $pid 2>/dev/null && { kill $pid; echo 'vault self-test did not finish'; exit 1; }
+          cat "$out/result.txt"
+          grep -q '^ok 1' "$out/result.txt"
       # v2 transport (Phase 0): 1 GB over a local WebRTC data channel.
       - name: Test WebRTC data channel on macOS
         run: |
@@ -270,7 +290,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: pubspec.yaml
+          sparse-checkout: |
+            pubspec.yaml
+            lib/core/release_key.dart
+          sparse-checkout-cone-mode: false
       - name: Release tag
         run: |
           base=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
@@ -281,6 +304,27 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum PopaYap-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      # Updates install only when SHA256SUMS.txt is signed with the owner's
+      # key (repo secret POPAYAP_SIGNING_KEY) and the app's public key
+      # (lib/core/release_key.dart) matches it.
+      - name: Sign the checksum file
+        env:
+          POPAYAP_SIGNING_KEY: ${{ secrets.POPAYAP_SIGNING_KEY }}
+        run: |
+          if [ -z "$POPAYAP_SIGNING_KEY" ]; then
+            echo "Repo secret POPAYAP_SIGNING_KEY is missing. Releases must be signed."; exit 1
+          fi
+          key="$RUNNER_TEMP/key.pem"
+          (umask 077; printf '%s\n' "$POPAYAP_SIGNING_KEY" > "$key")
+          openssl dgst -sha256 -sign "$key" -out dist/SHA256SUMS.txt.sig dist/SHA256SUMS.txt
+          openssl ec -in "$key" -pubout -out "$RUNNER_TEMP/pub.pem" 2>/dev/null
+          rm -f "$key"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/pub.pem" -signature dist/SHA256SUMS.txt.sig dist/SHA256SUMS.txt
+          want=$(grep -v -- '-----' "$RUNNER_TEMP/pub.pem" | tr -d '\n')
+          have=$(sed -n '/BEGIN PUBLIC KEY/,/END PUBLIC KEY/p' lib/core/release_key.dart | grep -v -- '-----' | tr -d '\n ')
+          if [ "$want" != "$have" ]; then
+            echo "The signing key does not match lib/core/release_key.dart. The apps would refuse this release."; exit 1
+          fi
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -289,5 +333,5 @@ jobs:
             echo "Release $TAG already exists. Raise the version in pubspec.yaml to publish a new one."
             exit 1
           fi
-          gh release create "$TAG" dist/PopaYap-windows-setup.exe dist/PopaYap-windows-x64.zip dist/PopaYap-macos.zip dist/SHA256SUMS.txt \
+          gh release create "$TAG" dist/PopaYap-windows-setup.exe dist/PopaYap-windows-x64.zip dist/PopaYap-macos.zip dist/SHA256SUMS.txt dist/SHA256SUMS.txt.sig \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "PopaYap ${TAG#v}" --generate-notes

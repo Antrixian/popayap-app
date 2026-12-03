@@ -7,12 +7,14 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'core/engine.dart';
+import 'core/key_vault.dart';
 import 'core/node.dart' show defaultHttpPort;
 import 'ui/app_state.dart';
 import 'ui/autostart.dart';
 import 'ui/desktop_shell.dart';
 import 'ui/emoji.dart';
 import 'ui/emoji_selftest.dart';
+import 'ui/vault_selftest.dart';
 import 'ui/webrtc_selftest.dart';
 import 'ui/dialogs.dart';
 import 'ui/home.dart';
@@ -27,6 +29,8 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final selfTest = args.indexOf('--emoji-selftest');
   if (selfTest >= 0 && selfTest + 1 < args.length) return runEmojiSelfTest(args[selfTest + 1]);
+  final vaultTest = args.indexOf('--vault-selftest');
+  if (vaultTest >= 0 && vaultTest + 1 < args.length) return runVaultSelfTest(args[vaultTest + 1]);
   final rtcTest = args.indexOf('--webrtc-selftest');
   if (rtcTest >= 0 && rtcTest + 1 < args.length) {
     final mb = rtcTest + 2 < args.length ? int.tryParse(args[rtcTest + 2]) : null;
@@ -53,6 +57,18 @@ Future<void> main(List<String> args) async {
       ? Directory(p.join(support.path, 'Downloads'))
       : await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
 
+  // Privacy rule P8: chats and the device key are encrypted with a key the
+  // OS keeps (Keychain on macOS, DPAPI on Windows). If the OS refuses,
+  // PopaYap still runs, unencrypted, as in 1.2.
+  String? dataKey;
+  try {
+    final k = await KeyVault.loadOrCreate(support.path);
+    if (!k.existed) await KeyVault.setAsideLocked(support.path);
+    dataKey = k.keyHex;
+  } catch (e) {
+    stderr.writeln('PopaYap: no data key, storing unencrypted: $e');
+  }
+
   final navigatorKey = GlobalKey<NavigatorState>();
   EngineClient engine;
   try {
@@ -62,6 +78,7 @@ Future<void> main(List<String> args) async {
         defaultDownloadDir: p.join(downloads.path, 'PopaYap'),
         osName: Platform.operatingSystem,
         httpPort: int.tryParse(env['POPAYAP_HTTP_PORT'] ?? '') ?? defaultHttpPort,
+        dataKey: dataKey,
       ),
     );
   } catch (e) {

@@ -3,8 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'dart:typed_data';
+
+import 'package:basic_utils/basic_utils.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
+import 'package:pointycastle/asn1.dart';
+
+import 'release_key.dart';
 
 /// The version of this build. CI sets it with
 /// --dart-define=POPAYAP_VERSION=x.y.z. Local builds are "0.0.0-dev".
@@ -71,6 +77,20 @@ Map<String, String> parseChecksums(String text) => {
       m.group(2)!.trim(): m.group(1)!.toLowerCase(),
 };
 
+/// Checks an ECDSA P-256 / SHA-256 signature in DER form, as made by
+/// `openssl dgst -sha256 -sign key.pem`, against [publicKeyPem].
+bool verifyReleaseSignature(String publicKeyPem, List<int> data, List<int> derSignature) {
+  try {
+    final seq = ASN1Parser(Uint8List.fromList(derSignature)).nextObject() as ASN1Sequence;
+    final r = (seq.elements![0] as ASN1Integer).integer!;
+    final s = (seq.elements![1] as ASN1Integer).integer!;
+    return CryptoUtils.ecVerify(CryptoUtils.ecPublicKeyFromPem(publicKeyPem), Uint8List.fromList(data),
+        ECSignature(r, s), algorithm: 'SHA-256/ECDSA');
+  } catch (_) {
+    return false;
+  }
+}
+
 class UpdateException implements Exception {
   UpdateException(this.message);
   final String message;
@@ -81,9 +101,17 @@ class UpdateException implements Exception {
 /// Checks GitHub Releases, downloads the update for this system, checks it,
 /// and starts a small script that replaces the app after it quits.
 class Updater {
-  Updater({HttpClient? client, String? assetNameOverride, this.apiBase = 'https://api.github.com'})
-    : _client = client ?? HttpClient(),
-      _assetOverride = assetNameOverride;
+  Updater({
+    HttpClient? client,
+    String? assetNameOverride,
+    this.apiBase = 'https://api.github.com',
+    this.signingKeyPem = releaseSigningKeyPem,
+  }) : _client = client ?? HttpClient(),
+       _assetOverride = assetNameOverride;
+
+  /// Only releases whose SHA256SUMS.txt is signed with this key install
+  /// (the private key stays with the owner; CI signs with a repo secret).
+  final String signingKeyPem;
   final HttpClient _client;
   final String? _assetOverride;
 
@@ -166,7 +194,13 @@ class Updater {
     if (asset == null) throw UpdateException('This release has no download for this computer.');
     final sums = r.assets['SHA256SUMS.txt'];
     if (sums == null) throw UpdateException('This release has no checksum file.');
-    final expected = parseChecksums(await _getText(sums.url))[asset.name];
+    final sig = r.assets['SHA256SUMS.txt.sig'];
+    if (sig == null) throw UpdateException('This release is not signed, so PopaYap will not install it.');
+    final sumsBytes = await _getBytes(sums.url);
+    if (!verifyReleaseSignature(signingKeyPem, sumsBytes, await _getBytes(sig.url))) {
+      throw UpdateException('This release is not signed with the PopaYap key, so it will not be installed.');
+    }
+    final expected = parseChecksums(utf8.decode(sumsBytes))[asset.name];
     if (expected == null) throw UpdateException('The checksum file does not list ${asset.name}.');
 
     final dir = await Directory(p.join(Directory.systemTemp.path, 'popayap_update')).create(recursive: true);
@@ -196,12 +230,16 @@ class Updater {
     return file;
   }
 
-  Future<String> _getText(String url) async {
+  Future<List<int>> _getBytes(String url) async {
     final req = await _client.getUrl(Uri.parse(url));
     req.headers.set(HttpHeaders.userAgentHeader, 'PopaYap-updater');
     final res = await req.close();
     if (res.statusCode != 200) throw UpdateException('Download failed (${res.statusCode}).');
-    return utf8.decodeStream(res);
+    final b = BytesBuilder(copy: false);
+    await for (final c in res) {
+      b.add(c);
+    }
+    return b.takeBytes();
   }
 
   /// Starts the installer (Windows, installed copy) or the install script

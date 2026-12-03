@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:pointycastle/asn1.dart';
 
+import 'key_vault.dart';
+
 /// The identity of this device: a P-256 key pair and a self-signed
 /// TLS certificate. The device ID is the SHA-256 fingerprint of the
 /// certificate (DER), in lowercase hex.
@@ -36,23 +38,54 @@ class DeviceIdentity {
   }
 
   /// Loads the identity from [dir], or makes and saves a new one.
-  static Future<DeviceIdentity> loadOrCreate(Directory dir) async {
+  ///
+  /// With [keyHex] (the data key from KeyVault) the private key is kept
+  /// encrypted in device_key.enc. A plain device_key.pem from 1.2 and older
+  /// is encrypted and then deleted.
+  static Future<DeviceIdentity> loadOrCreate(Directory dir, {String? keyHex}) async {
     final certFile = File(p.join(dir.path, 'device_cert.pem'));
     final keyFile = File(p.join(dir.path, 'device_key.pem'));
-    if (await certFile.exists() && await keyFile.exists()) {
+    final encFile = File(p.join(dir.path, 'device_key.enc'));
+    if (keyHex != null && await certFile.exists() && await encFile.exists()) {
       return DeviceIdentity(
+        certificatePem: await certFile.readAsString(),
+        privateKeyPem: utf8.decode(openWithKey(keyHex, await encFile.readAsBytes())),
+      );
+    }
+    if (await certFile.exists() && await keyFile.exists()) {
+      final id = DeviceIdentity(
         certificatePem: await certFile.readAsString(),
         privateKeyPem: await keyFile.readAsString(),
       );
+      if (keyHex != null) {
+        await _saveEncrypted(encFile, keyHex, id.privateKeyPem);
+        await keyFile.delete();
+      }
+      return id;
     }
     final id = generate();
     await dir.create(recursive: true);
     await certFile.writeAsString(id.certificatePem, flush: true);
-    await keyFile.writeAsString(id.privateKeyPem, flush: true);
-    if (!Platform.isWindows) {
-      await Process.run('chmod', ['600', keyFile.path]);
+    if (keyHex != null) {
+      await _saveEncrypted(encFile, keyHex, id.privateKeyPem);
+    } else {
+      await keyFile.writeAsString(id.privateKeyPem, flush: true);
+      if (!Platform.isWindows) {
+        await Process.run('chmod', ['600', keyFile.path]);
+      }
     }
     return id;
+  }
+
+  /// Writes the sealed key, then reads it back before the caller deletes
+  /// any plain copy.
+  static Future<void> _saveEncrypted(File f, String keyHex, String pem) async {
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsBytes(sealWithKey(keyHex, utf8.encode(pem)), flush: true);
+    if (utf8.decode(openWithKey(keyHex, await tmp.readAsBytes())) != pem) {
+      throw StateError('Could not save the encrypted device key');
+    }
+    await tmp.rename(f.path);
   }
 
   /// A TLS context that presents this device's certificate.

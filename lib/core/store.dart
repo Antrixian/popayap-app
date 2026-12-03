@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:sqlite3/sqlite3.dart';
 
 import 'models.dart';
@@ -8,8 +10,17 @@ class Store {
 
   final Database _db;
 
-  static Store open(String path) {
+  /// Opens the database at [path]. With [keyHex] (the data key from
+  /// KeyVault) the file is encrypted (SQLite3 Multiple Ciphers); a plain
+  /// file from 1.2 and older is encrypted in place first.
+  static Store open(String path, {String? keyHex}) {
+    if (keyHex != null && path != ':memory:') encryptIfPlain(path, keyHex);
     final db = sqlite3.open(path);
+    if (keyHex != null) {
+      db.execute("PRAGMA key = '$keyHex'");
+      // Fails here, not later, when the key is wrong.
+      db.select('SELECT count(*) FROM sqlite_master');
+    }
     db.execute('PRAGMA journal_mode=WAL');
     db.execute('PRAGMA busy_timeout=5000');
     db.execute('''
@@ -57,6 +68,47 @@ class Store {
     // Future steps go here, for example:
     // if (v < 3) { db.execute('ALTER TABLE messages ADD COLUMN x TEXT'); v = 3; }
     db.execute('PRAGMA user_version = $v');
+  }
+
+  /// True when [path] is a plain (not encrypted) SQLite file.
+  static bool isPlain(String path) {
+    final f = File(path);
+    if (!f.existsSync() || f.lengthSync() < 16) return false;
+    final raf = f.openSync();
+    try {
+      return String.fromCharCodes(raf.readSync(15)) == 'SQLite format 3';
+    } finally {
+      raf.closeSync();
+    }
+  }
+
+  /// Encrypts a plain database file in place with [keyHex], then checks
+  /// that it opens with the key and holds the same number of messages.
+  static void encryptIfPlain(String path, String keyHex) {
+    if (!isPlain(path)) return;
+    int count(Database db) {
+      final t = db.select("SELECT count(*) FROM sqlite_master WHERE name = 'messages'").first.values.first as int;
+      return t == 0 ? -1 : db.select('SELECT count(*) FROM messages').first.values.first as int;
+    }
+
+    final db = sqlite3.open(path);
+    final int before;
+    try {
+      // Rekey needs a rollback journal; this also folds the WAL into the file.
+      db.execute('PRAGMA journal_mode=DELETE');
+      before = count(db);
+      db.execute("PRAGMA rekey = '$keyHex'");
+    } finally {
+      db.close();
+    }
+    if (isPlain(path)) throw StateError('The chat database was not encrypted');
+    final check = sqlite3.open(path);
+    try {
+      check.execute("PRAGMA key = '$keyHex'");
+      if (count(check) != before) throw StateError('Chat database check failed after encryption');
+    } finally {
+      check.close();
+    }
   }
 
   void close() => _db.close();
