@@ -143,6 +143,11 @@ class Node {
   /// Called for each new incoming message (text or file offer accepted).
   void Function(ChatMessage message)? onIncomingMessage;
 
+  /// Called for each call signal from a paired peer (offer, answer, ice,
+  /// hangup, decline, busy). The channel is the pinned, signed TLS link,
+  /// so the WebRTC keys inside the SDP come from the paired device only.
+  void Function(String peerId, Map<String, Object?> signal)? onCallSignal;
+
   /// Called for events that can play a sound: 'message', 'received',
   /// 'sent', 'error'. (Pair and offer prompts are 'attention', played by
   /// the UI when it shows the prompt.)
@@ -495,6 +500,14 @@ class Node {
     store.setMyReaction(messageId, emoji == null || emoji.isEmpty ? null : emoji);
     _notify(now: true);
     await _worker(m.peerId, 'text').run(() => _drainTexts(m.peerId));
+  }
+
+  /// Sends one call signal now. Throws when the peer cannot be reached
+  /// (calls are live; nothing is queued).
+  Future<void> sendCallSignal(String peerId, Map<String, Object?> signal) async {
+    final peer = store.peer(peerId);
+    if (peer == null) throw NodeException('Not paired');
+    await _post(peer, '/v1/call', signal);
   }
 
   Future<void> _drainReactions(PairedPeer peer) async {
@@ -942,6 +955,12 @@ class Node {
           return _json(req.response, 200, {'ok': true});
         case ('POST', '/v1/react'):
           return await _hReact(req, peer);
+        case ('POST', '/v1/call'):
+          final j = await _readJson(req);
+          final cb = onCallSignal;
+          if (cb == null) return _json(req.response, 501, {'error': 'calls not supported'});
+          cb(peer.id, j);
+          return _json(req.response, 200, {'ok': true});
         case ('POST', '/v1/unpair'):
           await req.drain<void>();
           store.deletePeer(peer.id);

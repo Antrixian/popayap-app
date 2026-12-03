@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../core/engine.dart';
 import '../core/models.dart';
 import '../core/updater.dart';
+import 'calls.dart';
 import 'notifier.dart';
 import 'sounds.dart';
 
@@ -14,6 +15,14 @@ import 'sounds.dart';
 class AppState extends ChangeNotifier {
   AppState(this.node, this.navigatorKey, this.sounds, this.notifier) {
     sounds.enabled = node.store.getSetting('sounds') != 'off';
+    calls = CallController(
+      node: node,
+      navigatorKey: navigatorKey,
+      sounds: sounds,
+      notifier: notifier,
+      windowActive: () => isWindowActive?.call() ?? Future.value(false),
+      bringToFront: () => showWindow?.call() ?? Future.value(),
+    );
     node.onEvent = (e, peerId) {
       final ev = SoundEvent.values.where((x) => x.name == e).firstOrNull;
       if (ev != null) sounds.play(ev);
@@ -42,6 +51,9 @@ class AppState extends ChangeNotifier {
       _updateTimer = Timer.periodic(const Duration(hours: 12), (_) => checkForUpdates());
     }
   }
+
+  /// Audio and video calls.
+  late final CallController calls;
 
   // ---- Notification popups ----
 

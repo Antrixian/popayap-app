@@ -47,11 +47,8 @@ class _VideoTestDialogState extends State<_VideoTestDialog> {
     try {
       _stream = await navigator.mediaDevices.getUserMedia({
         'audio': true,
-        'video': {
-          'width': {'ideal': 1280},
-          'height': {'ideal': 720},
-          'frameRate': {'ideal': 30},
-        },
+        // Plain numbers: the macOS plugin ignores {'ideal': n} with a number.
+        'video': {'width': 1280, 'height': 720, 'frameRate': 30},
       });
       _local.srcObject = _stream;
       _a = await createPeerConnection({'iceServers': []});
