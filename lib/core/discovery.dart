@@ -44,7 +44,18 @@ class Discovery {
   /// Devices as they are seen. The same device appears many times.
   Stream<PeerInfo> get found => _found.stream;
 
+  bool _stopped = false;
+  bool _binding = false;
+
   Future<void> start() async {
+    await _bind();
+    announce();
+    _timer = Timer.periodic(interval, (_) => announce());
+  }
+
+  /// Opens the UDP socket. Called again when the socket fails, for example
+  /// after sleep or a Wi-Fi change.
+  Future<void> _bind() async {
     final s = await RawDatagramSocket.bind(
       InternetAddress.anyIPv4,
       port,
@@ -69,15 +80,27 @@ class Discovery {
         s.joinMulticast(_group);
       } catch (_) {}
     }
-    s.listen((event) {
-      if (event != RawSocketEvent.read) return;
-      final d = s.receive();
-      if (d == null) return;
-      _handle(d);
-    });
+    s.listen(
+      (event) {
+        if (event != RawSocketEvent.read) return;
+        Datagram? d;
+        try {
+          d = s.receive();
+        } catch (_) {
+          return;
+        }
+        if (d == null) return;
+        _handle(d);
+      },
+      // Socket errors are normal: on Windows a send to a port with no
+      // listener makes the next receive fail (WSAECONNRESET). An error that
+      // nobody handles would stop the whole engine (seen in 1.4.4).
+      onError: (Object _) {},
+      onDone: () {
+        if (_socket == s) _socket = null;
+      },
+    );
     _socket = s;
-    announce();
-    _timer = Timer.periodic(interval, (_) => announce());
   }
 
   List<int> _payload(bool announce) {
@@ -97,7 +120,14 @@ class Discovery {
 
   void announce() {
     final s = _socket;
-    if (s == null) return;
+    if (s == null) {
+      // The socket closed. Open it again; the next tick announces.
+      if (!_stopped && !_binding) {
+        _binding = true;
+        _bind().catchError((Object _) {}).whenComplete(() => _binding = false);
+      }
+      return;
+    }
     final data = _payload(true);
     // Each send can fail on its own (network down, no broadcast route);
     // the next timer tick tries again.
@@ -124,7 +154,7 @@ class Discovery {
       final peer = PeerInfo.fromJson(j, host: d.address.address);
       _found.add(peer);
       if (j['announce'] == true) {
-        _socket?.send(_payload(false), d.address, port);
+        _socket?.send(_payload(false), d.address, d.port);
       }
     } catch (_) {
       /* Ignore bad packets. */
@@ -132,6 +162,7 @@ class Discovery {
   }
 
   Future<void> stop() async {
+    _stopped = true;
     _timer?.cancel();
     _socket?.close();
     _socket = null;

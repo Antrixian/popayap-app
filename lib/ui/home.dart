@@ -27,6 +27,17 @@ class HomeScreen extends StatelessWidget {
         body: Column(
           children: [
             UpdateBanner(state: state),
+            if (state.node.stopped)
+              Container(
+                width: double.infinity,
+                color: Theme.of(context).colorScheme.errorContainer,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Text(
+                  'PopaYap stopped working in the background, so contacts show offline. '
+                  'Quit PopaYap and open it again.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+                ),
+              ),
             Expanded(
               child: Row(
                 children: [

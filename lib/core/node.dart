@@ -188,14 +188,16 @@ class Node {
 
   Future<void> start() async {
     store.recoverAfterRestart();
-    final ctx = identity.securityContext();
-    try {
-      _server = await HttpServer.bindSecure(InternetAddress.anyIPv4, httpPort, ctx);
-    } on SocketException {
-      // The fixed port is in use. Use any port; discovery still works.
-      _server = await HttpServer.bindSecure(InternetAddress.anyIPv4, 0, ctx);
+    // The fixed port can be busy for a moment, for example while the old
+    // copy quits after an update. Wait for it before taking another port.
+    var server = await _bindServer(httpPort);
+    for (var i = 0; server == null && i < 10; i++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      server = await _bindServer(httpPort);
     }
-    _server!.listen(_handle);
+    // Still busy: use any port. Discovery tells peers; presence moves back
+    // to the fixed port when it is free.
+    _useServer(server ?? (await _bindServer(0))!);
     if (enableDiscovery) {
       final d = Discovery(
         self: () => selfInfo,
@@ -215,6 +217,53 @@ class Node {
     _kickAll();
     _presenceTimer = Timer.periodic(presenceInterval, (_) => _checkPresence());
     _checkPresence();
+  }
+
+  Future<HttpServer?> _bindServer(int port) async {
+    try {
+      return await HttpServer.bindSecure(InternetAddress.anyIPv4, port, identity.securityContext());
+    } on SocketException {
+      if (port == 0) rethrow;
+      return null;
+    }
+  }
+
+  void _useServer(HttpServer server) {
+    final old = _server;
+    _server = server;
+    server.listen(
+      _handle,
+      // An accept error (for example after sleep) must not stop the engine.
+      // Unhandled, it did in 1.4.4: the app stopped listening.
+      onError: (Object _) {},
+      onDone: () {
+        if (_server == server && !_stopped) {
+          _server = null;
+          _ensureServer();
+        }
+      },
+    );
+    if (old != null && old != server) old.close();
+    _discovery?.announce();
+    _notify();
+  }
+
+  bool _rebinding = false;
+
+  /// Opens the server again if it closed, and moves it back to the fixed
+  /// port when that port is free again.
+  Future<void> _ensureServer() async {
+    if (_stopped || _rebinding) return;
+    final current = _server;
+    if (current != null && (httpPort == 0 || current.port == httpPort)) return;
+    _rebinding = true;
+    try {
+      final s = await _bindServer(httpPort) ?? (current == null ? await _bindServer(0) : null);
+      if (s != null && !_stopped) _useServer(s);
+    } catch (_) {
+    } finally {
+      _rebinding = false;
+    }
   }
 
   Future<void> stop() async {
@@ -298,6 +347,7 @@ class Node {
   /// address now and then (the router may have given it another one).
   void _checkPresence() {
     if (_stopped) return;
+    _ensureServer();
     final now = DateTime.now();
     var anyOffline = false;
     for (final peer in store.peers()) {
@@ -350,6 +400,9 @@ class Node {
       _pinging.remove(peer.id);
     }
   }
+
+  /// Closes the HTTPS server as a network failure would. For tests.
+  Future<void> debugCloseServer() async => _server?.close(force: true);
 
   /// Forgets when each device was last seen. For tests.
   void debugForgetPresence() {

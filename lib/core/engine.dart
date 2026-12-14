@@ -113,10 +113,34 @@ class EngineClient {
   static Future<EngineClient> start(EngineConfig config) async {
     final rp = ReceivePort();
     final ready = Completer<(SendPort, String)>();
-    await Isolate.spawn(_engineMain, [rp.sendPort, config], debugName: 'popayap-engine');
+    // An uncaught error must not stop the engine: the app would stop
+    // listening and show every contact offline (seen in 1.4.4). Errors are
+    // logged to engine-errors.log in the data folder instead.
+    await Isolate.spawn(
+      _engineMain,
+      [rp.sendPort, config],
+      debugName: 'popayap-engine',
+      errorsAreFatal: false,
+      onError: rp.sendPort,
+      onExit: rp.sendPort,
+    );
     EngineClient? client;
     final early = <Map>[];
+    final log = File(p.join(config.dataDir, 'engine-errors.log'));
     rp.listen((msg) {
+      if (msg is List) {
+        _logEngineError(log, '${msg.first}\n${msg.length > 1 ? msg[1] : ''}');
+        return;
+      }
+      if (msg == null) {
+        // onExit: the engine isolate ended.
+        _logEngineError(log, 'engine stopped');
+        if (!ready.isCompleted) {
+          ready.completeError(EngineStartError('The background engine stopped.'));
+        }
+        client?._onStopped();
+        return;
+      }
       if (!ready.isCompleted) {
         final m = msg as Map;
         if (m['type'] == 'error') {
@@ -177,7 +201,33 @@ class EngineClient {
     _toEngine.send({'type': 'answer', 'ask': m['ask'], 'value': answer});
   }
 
+  /// true when the engine isolate ended. The app must be restarted.
+  bool stopped = false;
+
+  void _onStopped() {
+    if (stopped) return;
+    stopped = true;
+    for (final c in _pending.values) {
+      c.completeError(NodeException(_stoppedText));
+    }
+    _pending.clear();
+    snapshot = EngineSnapshot(
+      id: snapshot.id,
+      name: snapshot.name,
+      port: 0,
+      downloadDir: snapshot.downloadDir,
+      peers: snapshot.peers,
+      online: const {},
+      nearby: const [],
+      live: snapshot.live,
+    );
+    if (!_changes.isClosed) _changes.add(null);
+  }
+
+  static const _stoppedText = 'PopaYap stopped working in the background. Quit PopaYap and open it again.';
+
   Future<T> _call<T>(String cmd, [Map<String, Object?> args = const {}]) {
+    if (stopped) return Future.error(NodeException(_stoppedText));
     final id = _nextCall++;
     final c = Completer<Object?>();
     _pending[id] = c;
@@ -261,6 +311,14 @@ class EngineClient {
     _changes.close();
     store.close();
   }
+}
+
+/// Appends an error to the engine log. Keeps the file under 1 MB.
+void _logEngineError(File log, String text) {
+  try {
+    if (log.existsSync() && log.lengthSync() > 1024 * 1024) log.writeAsStringSync('');
+    log.writeAsStringSync('${DateTime.now().toIso8601String()} $text\n', mode: FileMode.append, flush: true);
+  } catch (_) {}
 }
 
 class EngineStartError implements Exception {
