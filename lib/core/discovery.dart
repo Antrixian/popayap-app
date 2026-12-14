@@ -97,10 +97,23 @@ class Discovery {
       // nobody handles would stop the whole engine (seen in 1.4.4).
       onError: (Object _) {},
       onDone: () {
-        if (_socket == s) _socket = null;
+        if (_socket != s) return;
+        _socket = null;
+        // Open it again soon, so announces from others still arrive.
+        Timer(const Duration(milliseconds: 500), _reopen);
       },
     );
     _socket = s;
+    binds++;
+  }
+
+  /// How many times the socket was opened. For tests.
+  int binds = 0;
+
+  void _reopen() {
+    if (_stopped || _binding || _socket != null) return;
+    _binding = true;
+    _bind().catchError((Object _) {}).whenComplete(() => _binding = false);
   }
 
   List<int> _payload(bool announce) {
@@ -121,11 +134,7 @@ class Discovery {
   void announce() {
     final s = _socket;
     if (s == null) {
-      // The socket closed. Open it again; the next tick announces.
-      if (!_stopped && !_binding) {
-        _binding = true;
-        _bind().catchError((Object _) {}).whenComplete(() => _binding = false);
-      }
+      _reopen(); // The socket closed. The next tick announces.
       return;
     }
     final data = _payload(true);

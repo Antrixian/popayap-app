@@ -30,7 +30,11 @@ void main() {
       }
     }, (e, s) => uncaught.add(e));
 
-    // The socket must still receive announces from other devices.
+    // The socket must still receive announces from other devices. It may
+    // have reopened after an error (seen on macOS).
+    await Future<void>.delayed(const Duration(seconds: 1));
+    // ignore: avoid_print
+    print('socket opened ${d!.binds} time(s)');
     final got = d!.found.first.timeout(const Duration(seconds: 5));
     final other = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     other.send(
