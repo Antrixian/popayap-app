@@ -101,7 +101,13 @@ class Node {
     this.resumeDelay = const Duration(seconds: 3),
     this.resumeWindow = const Duration(seconds: 45),
     this.retryInterval = const Duration(seconds: 30),
+    this.presenceInterval = const Duration(seconds: 15),
   });
+
+  /// How often paired peers that were not seen lately get a direct
+  /// check. Presence must not depend on multicast alone: many Wi-Fi
+  /// routers drop multicast between devices.
+  final Duration presenceInterval;
 
   /// How long a broken transfer retries before it waits for the peer to
   /// come online again.
@@ -191,7 +197,12 @@ class Node {
     }
     _server!.listen(_handle);
     if (enableDiscovery) {
-      final d = Discovery(self: () => selfInfo, port: discoveryPort);
+      final d = Discovery(
+        self: () => selfInfo,
+        port: discoveryPort,
+        // Known addresses of paired peers get the announce directly too.
+        directTargets: () => [for (final pp in store.peers()) pp.info.host],
+      );
       _discoverySub = d.found.listen(_seen);
       try {
         await d.start();
@@ -202,10 +213,13 @@ class Node {
     }
     _retryTimer = Timer.periodic(retryInterval, (_) => _kickAll());
     _kickAll();
+    _presenceTimer = Timer.periodic(presenceInterval, (_) => _checkPresence());
+    _checkPresence();
   }
 
   Future<void> stop() async {
     _retryTimer?.cancel();
+    _presenceTimer?.cancel();
     _stopped = true;
     for (final c in _activeClients.values) {
       c.close(force: true);
@@ -260,13 +274,87 @@ class Node {
   /// A request to the peer worked, so it is online. Discovery can miss a
   /// peer (multicast blocked, or added by IP).
   void _reachable(PairedPeer peer) {
+    final wasOnline = isOnline(peer.id);
     final n = _nearby[peer.id];
     if (n == null) {
       _nearby[peer.id] = NearbyDevice(peer.info, DateTime.now());
-      _notify();
     } else {
       n.lastSeen = DateTime.now();
     }
+    if (!wasOnline) _notify();
+  }
+
+  // ---------------------------------------------------------------------
+  // Presence
+
+  Timer? _presenceTimer;
+  final Set<String> _pinging = {};
+  DateTime? _lastScan;
+  bool _scanning = false;
+
+  /// Checks paired peers that were not seen lately with a signed request
+  /// to their last known address. The peer then also marks this device
+  /// online. If a peer stays unreachable, a subnet scan looks for a new
+  /// address now and then (the router may have given it another one).
+  void _checkPresence() {
+    if (_stopped) return;
+    final now = DateTime.now();
+    var anyOffline = false;
+    for (final peer in store.peers()) {
+      final n = _nearby[peer.id];
+      if (n != null && now.difference(n.lastSeen) < presenceInterval * 2) continue;
+      if (!isOnline(peer.id)) anyOffline = true;
+      _ping(peer);
+    }
+    final last = _lastScan;
+    if (anyOffline &&
+        enableDiscovery &&
+        !_scanning &&
+        (last == null || now.difference(last) > const Duration(minutes: 10))) {
+      _lastScan = now;
+      _scanning = true;
+      // Give the direct check a moment first.
+      Future<void>.delayed(const Duration(seconds: 6), () async {
+        try {
+          if (!_stopped && store.peers().any((pp) => !isOnline(pp.id))) await scanSubnet();
+        } catch (_) {
+        } finally {
+          _scanning = false;
+        }
+      });
+    }
+  }
+
+  Future<void> _ping(PairedPeer peer) async {
+    if (peer.info.host.isEmpty || !_pinging.add(peer.id)) return;
+    const path = '/v1/ping';
+    const timeout = Duration(seconds: 5);
+    final client = _client(onCert: (fp) => fp == peer.id)..connectionTimeout = timeout;
+    try {
+      final req = await client.postUrl(_uri(peer.info, path)).timeout(timeout);
+      _sign(req, 'POST', path, peer.id);
+      _writeJson(req, {});
+      final res = await req.close().timeout(timeout);
+      _checkPin(res, peer.id);
+      // Any answer from the pinned device proves it is online. Older
+      // versions answer 404 to this path, after they checked our signature.
+      await res.drain<void>().timeout(timeout);
+      if (_stopped) return;
+      final wasOnline = isOnline(peer.id);
+      _reachable(peer);
+      if (!wasOnline) kick(peer.id);
+    } catch (_) {
+      // Not reachable at this address now.
+    } finally {
+      client.close(force: true);
+      _pinging.remove(peer.id);
+    }
+  }
+
+  /// Forgets when each device was last seen. For tests.
+  void debugForgetPresence() {
+    _nearby.clear();
+    _notify();
   }
 
   List<PairedPeer> get pairedPeers => store.peers();
@@ -968,6 +1056,9 @@ class Node {
           return _json(req.response, 200, {'ok': true});
         case ('POST', '/v1/offer'):
           return await _hOffer(req, peer);
+        case ('POST', '/v1/ping'):
+          await req.drain<void>();
+          return _json(req.response, 200, {'ok': true});
         case ('POST', '/v1/offer/answered'):
           await req.drain<void>();
           _worker(peer.id, 'offer').run(() => _drainOffers(peer.id));

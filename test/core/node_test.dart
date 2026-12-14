@@ -49,6 +49,7 @@ class TestDevice {
       resumeDelay: const Duration(milliseconds: 200),
       resumeWindow: const Duration(seconds: 2),
       retryInterval: const Duration(milliseconds: 300),
+      presenceInterval: const Duration(milliseconds: 300),
     );
     n.onPairRequest = (r) async {
       pairCodes.add(r.code);
@@ -449,6 +450,23 @@ void main() {
     await waitFor(() => win.node.messages(mac.node.id).single.seenByPeer);
     expect(mac.node.messages(win.node.id).single.seen, 2);
     expect(m.id, win.node.messages(mac.node.id).single.id);
+  });
+
+  test('presence: paired devices see each other online without discovery', () async {
+    await pair(mac, win);
+    mac.node.debugForgetPresence();
+    win.node.debugForgetPresence();
+    expect(mac.node.isOnline(win.node.id), isFalse);
+    // Only direct checks can find the peer: discovery is off in tests.
+    await waitFor(() => mac.node.isOnline(win.node.id) && win.node.isOnline(mac.node.id),
+        timeout: const Duration(seconds: 10));
+    // A device that stops is not found again.
+    await win.stop();
+    mac.node.debugForgetPresence();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(mac.node.isOnline(win.node.id), isFalse);
+    await win.start();
+    await waitFor(() => mac.node.isOnline(win.node.id), timeout: const Duration(seconds: 10));
   });
 
   test('schema 2 migration keeps old messages and marks them read', () async {
