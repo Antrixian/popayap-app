@@ -10,7 +10,8 @@ const protocolVersion = 1;
 
 /// Finds other PopaYap apps on the local network with UDP multicast.
 ///
-/// Each app sends an announce at start and every 30 seconds. An app that
+/// Each app sends an announce at start and every 30 seconds, to the
+/// multicast group, to the broadcast address and to paired peers. An app that
 /// receives an announce replies directly to the sender, so both sides see
 /// each other quickly.
 class Discovery {
@@ -18,7 +19,12 @@ class Discovery {
     required this.self,
     this.port = discoveryPort,
     this.interval = const Duration(seconds: 30),
+    this.directTargets,
   });
+
+  /// Addresses that also get each announce by unicast (paired peers).
+  /// Many Wi-Fi routers drop multicast, but pass unicast.
+  final List<String> Function()? directTargets;
 
   /// This device. Its host field is not used.
   PeerInfo Function() self;
@@ -29,6 +35,7 @@ class Discovery {
   RawDatagramSocket? _socket;
   Timer? _timer;
   final _group = InternetAddress(discoveryGroup);
+  final _broadcast = InternetAddress('255.255.255.255');
 
   /// Devices as they are seen. The same device appears many times.
   Stream<PeerInfo> get found => _found.stream;
@@ -80,9 +87,22 @@ class Discovery {
   void announce() {
     final s = _socket;
     if (s == null) return;
+    final data = _payload(true);
+    // Each send can fail on its own (network down, no broadcast route);
+    // the next timer tick tries again.
     try {
-      s.send(_payload(true), _group, port);
-    } catch (_) {/* Network down; next timer tick tries again. */}
+      s.send(data, _group, port);
+    } catch (_) {}
+    try {
+      s.send(data, _broadcast, port);
+    } catch (_) {}
+    for (final host in directTargets?.call() ?? const <String>[]) {
+      final a = InternetAddress.tryParse(host);
+      if (a == null || a.type != InternetAddressType.IPv4) continue;
+      try {
+        s.send(data, a, port);
+      } catch (_) {}
+    }
   }
 
   void _handle(Datagram d) {

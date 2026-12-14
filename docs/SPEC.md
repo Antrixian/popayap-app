@@ -53,12 +53,13 @@ PopaYap is a free desktop app for families and small groups. It sends direct mes
 
 ## 5. Discovery
 
-1. Each app sends a UDP multicast announce to group 224.0.0.167, port 47800, at start and every 30 seconds. LocalSend uses port 53317, so we use a different port to avoid a conflict.
+1. Each app sends a UDP announce on port 47800 at start and every 30 seconds: to multicast group 224.0.0.167, to the broadcast address 255.255.255.255, and by unicast to the last known address of each paired device. LocalSend uses port 53317, so we use a different port to avoid a conflict.
 2. Announce content: protocol version, device ID, display name, HTTPS port, OS type.
 3. A device that receives an announce replies directly to the sender, so both sides see each other.
-4. Fallback: if multicast fails (some routers block it), the app scans the local /24 subnet with an HTTPS request to a status endpoint.
+4. Presence check (1.4.4): every 15 seconds, each paired device not seen in the last 30 seconds gets a signed HTTPS `POST /v1/ping` at its last known address. A pinned answer marks it online, and the receiver marks the sender online too. Many Wi-Fi routers drop multicast, so presence must not depend on it.
+4.1 Fallback: if a paired device stays unreachable, the app scans the local /24 subnet with an HTTPS request to a status endpoint, at most every 10 minutes. This finds a device that got a new IP address.
 5. Fallback 2: the user can add a device by IP address.
-6. A paired device shows as "online" if an announce arrived in the last 90 seconds, else "offline".
+6. A paired device shows as "online" if an announce, a request or a successful request to it happened in the last 90 seconds, else "offline".
 
 ## 6. Messaging
 
