@@ -20,7 +20,11 @@ class Discovery {
     this.port = discoveryPort,
     this.interval = const Duration(seconds: 30),
     this.directTargets,
+    this.peerPort,
   });
+
+  /// The port that direct announces go to. Default: [port]. For tests.
+  final int? peerPort;
 
   /// Addresses that also get each announce by unicast (paired peers).
   /// Many Wi-Fi routers drop multicast, but pass unicast.
@@ -41,18 +45,23 @@ class Discovery {
   Stream<PeerInfo> get found => _found.stream;
 
   Future<void> start() async {
-    final s = await RawDatagramSocket.bind(InternetAddress.anyIPv4, port,
-        reuseAddress: true, reusePort: !Platform.isWindows);
+    final s = await RawDatagramSocket.bind(
+      InternetAddress.anyIPv4,
+      port,
+      reuseAddress: true,
+      reusePort: !Platform.isWindows,
+    );
     s.multicastLoopback = false;
     s.broadcastEnabled = true;
     var joined = false;
     try {
-      for (final ni in await NetworkInterface.list(
-          type: InternetAddressType.IPv4, includeLoopback: false)) {
+      for (final ni in await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false)) {
         try {
           s.joinMulticast(_group, ni);
           joined = true;
-        } catch (_) {/* Some virtual adapters refuse. */}
+        } catch (_) {
+          /* Some virtual adapters refuse. */
+        }
       }
     } catch (_) {}
     if (!joined) {
@@ -73,15 +82,17 @@ class Discovery {
 
   List<int> _payload(bool announce) {
     final me = self();
-    return utf8.encode(jsonEncode({
-      'app': 'popayap',
-      'v': protocolVersion,
-      'id': me.id,
-      'name': me.name,
-      'os': me.os,
-      'port': me.port,
-      'announce': announce,
-    }));
+    return utf8.encode(
+      jsonEncode({
+        'app': 'popayap',
+        'v': protocolVersion,
+        'id': me.id,
+        'name': me.name,
+        'os': me.os,
+        'port': me.port,
+        'announce': announce,
+      }),
+    );
   }
 
   void announce() {
@@ -100,7 +111,7 @@ class Discovery {
       final a = InternetAddress.tryParse(host);
       if (a == null || a.type != InternetAddressType.IPv4) continue;
       try {
-        s.send(data, a, port);
+        s.send(data, a, peerPort ?? port);
       } catch (_) {}
     }
   }
@@ -115,7 +126,9 @@ class Discovery {
       if (j['announce'] == true) {
         _socket?.send(_payload(false), d.address, port);
       }
-    } catch (_) {/* Ignore bad packets. */}
+    } catch (_) {
+      /* Ignore bad packets. */
+    }
   }
 
   Future<void> stop() async {
@@ -130,8 +143,7 @@ class Discovery {
 /// "Add by IP" screen.
 Future<List<InternetAddress>> localIPv4() async {
   final out = <InternetAddress>[];
-  for (final ni in await NetworkInterface.list(
-      type: InternetAddressType.IPv4, includeLoopback: false)) {
+  for (final ni in await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false)) {
     out.addAll(ni.addresses);
   }
   return out;

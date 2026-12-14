@@ -92,6 +92,11 @@ jobs:
       - name: Test presence on Windows
         shell: bash
         run: flutter test test/core/node_test.dart --plain-name presence
+      # Network errors on the discovery socket must not stop the engine
+      # (seen in 1.4.4: both apps stopped listening and showed "Offline").
+      - name: Test discovery survives network errors on Windows
+        shell: bash
+        run: flutter test test/core/discovery_test.dart
       # The bundled emoji font must draw in colour on Windows 10. A font
       # Windows cannot draw shows blank emojis (seen in 1.2.0 with COLRv1).
       - name: Test that emojis draw on Windows
@@ -259,6 +264,11 @@ jobs:
       - name: Test presence on macOS
         shell: bash
         run: flutter test test/core/node_test.dart --plain-name presence
+      # Network errors on the discovery socket must not stop the engine
+      # (seen in 1.4.4: both apps stopped listening and showed "Offline").
+      - name: Test discovery survives network errors on macOS
+        shell: bash
+        run: flutter test test/core/discovery_test.dart
       # Privacy rule P8: data key in the Keychain, encrypted database and device key.
       - name: Test encrypted storage on macOS
         run: |
