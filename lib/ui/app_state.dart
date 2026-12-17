@@ -232,26 +232,46 @@ class AppState extends ChangeNotifier {
   Future<void> sendFiles(BuildContext context, List<String> paths) async {
     final peerId = selectedPeerId;
     if (peerId == null || paths.isEmpty) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    void tell(String text) =>
+        messenger?.showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 8)));
     final files = <String>[];
     final names = <String>[];
+    final skipped = <String>[];
     var emptyFolders = 0;
     for (final path in paths) {
-      if (await FileSystemEntity.isFile(path)) {
-        files.add(path);
-        names.add(p.basename(path));
-      } else if (await FileSystemEntity.isDirectory(path)) {
-        final inside = await filesInFolder(path);
-        if (inside.isEmpty) emptyFolders++;
-        for (final (file, name) in inside) {
-          files.add(file);
-          names.add(name);
+      try {
+        if (await FileSystemEntity.isFile(path)) {
+          await File(path).length(); // Fails now, not later, if it cannot be read.
+          files.add(path);
+          names.add(p.basename(path));
+        } else if (await FileSystemEntity.isDirectory(path)) {
+          final inside = await filesInFolder(path);
+          if (inside.isEmpty) emptyFolders++;
+          for (final (file, name) in inside) {
+            files.add(file);
+            names.add(name);
+          }
+        } else {
+          skipped.add(p.basename(path).isEmpty ? path : p.basename(path));
         }
+      } catch (e) {
+        skipped.add('${p.basename(path)} ($e)');
       }
     }
-    if (emptyFolders > 0 && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Skipped $emptyFolders empty folder(s).')));
+    if (emptyFolders > 0) tell('Skipped $emptyFolders empty folder(s).');
+    if (skipped.isNotEmpty) {
+      tell(
+        'Could not send ${skipped.join(', ')}. It is not a readable file on this computer. '
+        'Save it to a folder first (for example Downloads), then send it from there.',
+      );
     }
-    if (files.isNotEmpty) await node.sendFiles(peerId, files, names: names);
+    if (files.isEmpty) return;
+    try {
+      await node.sendFiles(peerId, files, names: names);
+    } catch (e) {
+      tell('Could not send: $e');
+    }
   }
 
   @override

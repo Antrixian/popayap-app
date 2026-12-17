@@ -59,6 +59,7 @@ PopaYap is a free desktop app for families and small groups. It sends direct mes
 4. Presence check (1.4.4): every 15 seconds, each paired device not seen in the last 30 seconds gets a signed HTTPS `POST /v1/ping` at its last known address. A pinned answer marks it online, and the receiver marks the sender online too. Many Wi-Fi routers drop multicast, so presence must not depend on it.
 4.1 Fallback: if a paired device stays unreachable, the app scans the local /24 subnet with an HTTPS request to a status endpoint, at most every 10 minutes. This finds a device that got a new IP address.
 5. Fallback 2: the user can add a device by IP address.
+6. Engine resilience (1.4.5): socket and server errors are handled, the HTTPS server reopens itself (and moves back to port 47801 when free), and uncaught engine errors go to `engine-errors.log` in the data folder instead of stopping the engine. If the engine stops anyway, the app shows a red bar.
 6. A paired device shows as "online" if an announce, a request or a successful request to it happened in the last 90 seconds, else "offline".
 
 ## 6. Messaging

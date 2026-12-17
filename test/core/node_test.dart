@@ -73,8 +73,7 @@ class TestDevice {
     await node.stop();
   }
 
-  PeerInfo get info =>
-      node.selfInfo.copyWith(host: InternetAddress.loopbackIPv4.address);
+  PeerInfo get info => node.selfInfo.copyWith(host: InternetAddress.loopbackIPv4.address);
 
   Future<void> dispose() async {
     await stop();
@@ -191,8 +190,10 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 3));
     expect(m.status, isNot(MessageStatus.failed));
     await mac.start();
-    await waitFor(() => m.status == MessageStatus.done || m.status == MessageStatus.failed,
-        timeout: const Duration(seconds: 120));
+    await waitFor(
+      () => m.status == MessageStatus.done || m.status == MessageStatus.failed,
+      timeout: const Duration(seconds: 120),
+    );
     expect(m.status, MessageStatus.done, reason: m.detail);
     expect(sha(File(p.join(mac.downloads.path, 'Win', 'large.bin'))), sha(f));
     await src.delete(recursive: true);
@@ -307,8 +308,10 @@ void main() {
     final m = sent.single;
     await waitFor(() => m.status == MessageStatus.transferring && m.progressBytes > 8 * 1024 * 1024);
     win.node.debugDropConnections();
-    await waitFor(() => m.status == MessageStatus.done || m.status == MessageStatus.failed,
-        timeout: const Duration(seconds: 120));
+    await waitFor(
+      () => m.status == MessageStatus.done || m.status == MessageStatus.failed,
+      timeout: const Duration(seconds: 120),
+    );
     expect(m.status, MessageStatus.done, reason: m.detail);
     final got = File(p.join(mac.downloads.path, 'Win', 'large.bin'));
     expect(sha(got), sha(f));
@@ -383,8 +386,11 @@ void main() {
     final a = await makeFile(src, 'a.bin', 1000);
     final b = await makeFile(src, 'b.bin', 2000);
     final c = await makeFile(src, 'c.bin', 3000);
-    await win.node.sendFiles(mac.node.id, [a.path, b.path, c.path],
-        names: ['Trip/a.bin', 'Trip/day 2/b.bin', '../../escape.bin']);
+    await win.node.sendFiles(
+      mac.node.id,
+      [a.path, b.path, c.path],
+      names: ['Trip/a.bin', 'Trip/day 2/b.bin', '../../escape.bin'],
+    );
     await waitFor(() => win.node.messages(mac.node.id).every((m) => m.status == MessageStatus.done));
     final base = p.join(mac.downloads.path, 'Win');
     expect(sha(File(p.join(base, 'Trip', 'a.bin'))), sha(a));
@@ -458,8 +464,10 @@ void main() {
     win.node.debugForgetPresence();
     expect(mac.node.isOnline(win.node.id), isFalse);
     // Only direct checks can find the peer: discovery is off in tests.
-    await waitFor(() => mac.node.isOnline(win.node.id) && win.node.isOnline(mac.node.id),
-        timeout: const Duration(seconds: 10));
+    await waitFor(
+      () => mac.node.isOnline(win.node.id) && win.node.isOnline(mac.node.id),
+      timeout: const Duration(seconds: 10),
+    );
     // A device that stops is not found again.
     await win.stop();
     mac.node.debugForgetPresence();
@@ -467,6 +475,22 @@ void main() {
     expect(mac.node.isOnline(win.node.id), isFalse);
     await win.start();
     await waitFor(() => mac.node.isOnline(win.node.id), timeout: const Duration(seconds: 10));
+  });
+
+  test('presence: the server opens again after it fails', () async {
+    await pair(mac, win);
+    // Seen in 1.4.4: the Mac app stopped listening and both sides showed
+    // each other offline until a restart.
+    await win.node.debugCloseServer();
+    win.node.debugForgetPresence();
+    mac.node.debugForgetPresence();
+    await waitFor(
+      () => mac.node.isOnline(win.node.id) && win.node.isOnline(mac.node.id),
+      timeout: const Duration(seconds: 10),
+    );
+    expect(win.node.port, win.port);
+    final sent = await mac.node.sendText(win.node.id, 'after reopen');
+    expect(sent.status, MessageStatus.sent);
   });
 
   test('schema 2 migration keeps old messages and marks them read', () async {

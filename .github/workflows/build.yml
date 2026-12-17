@@ -59,6 +59,11 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      # Network errors on the discovery socket must not stop the engine
+      # (seen in 1.4.4: both apps stopped listening and showed "Offline").
+      - name: Test discovery survives network errors on Windows
+        shell: bash
+        run: flutter test test/core/discovery_test.dart
       - name: Version
         shell: bash
         env:
@@ -230,6 +235,11 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      # Network errors on the discovery socket must not stop the engine
+      # (seen in 1.4.4: both apps stopped listening and showed "Offline").
+      - name: Test discovery survives network errors on macOS
+        shell: bash
+        run: flutter test test/core/discovery_test.dart
       - name: Version
         shell: bash
         env:
