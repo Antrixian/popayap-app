@@ -20,46 +20,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'ISCC' }
           $t = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\PopaYap-windows-setup.exe"))
           [regex]::Matches($t, 'requestedExecutionLevel[^>]*') | % Value
-      - name: tokens
-        shell: pwsh
-        run: |
-          whoami /user
-          $w = "$env:RUNNER_TEMP\who.txt"
-          $a = New-ScheduledTaskAction -Execute cmd.exe -Argument "/c whoami /groups > $w"
-          $p = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-          Register-ScheduledTask -TaskName t1 -Action $a -Principal $p -Force | Out-Null
-          Start-ScheduledTask t1; Start-Sleep 5
-          '== limited task'; gc $w | findstr /i "Mandatory Administrators"
-          del $w; runas /trustlevel:0x20000 "cmd /c whoami /groups > $w"; Start-Sleep 5
-          '== trustlevel'; gc $w | findstr /i "Label Administrators"
-          exit 0
       - name: install test
         shell: pwsh
         run: |
           $null = (Get-Content lib/core/old_install.dart -Raw) -match "(?s)windowsScript = r'''(.*?)''';"
           $Matches[1] | Out-File $env:RUNNER_TEMP\cleanup.ps1 -Encoding utf8
-          ./tool/ci/test_windows_install.ps1 -OldSetup $env:RUNNER_TEMP\old\PopaYap-windows-setup.exe -Setup $pwd\PopaYap-windows-setup.exe -CleanupScript $env:RUNNER_TEMP\cleanup.ps1
-      - name: UDP and TCP ports for two accounts
-        if: always()
-        shell: pwsh
-        run: |
-          $pw = 'Pp1!' + [guid]::NewGuid().ToString('N').Substring(0,9)
-          net user kid $pw /add | Out-Null
-          $dir = 'C:\porttest'; mkdir $dir | Out-Null; icacls $dir /grant 'Users:(OI)(CI)F' | Out-Null
-          @'
-          param($Out)
-          $s = New-Object Net.Sockets.Socket('InterNetwork','Dgram','Udp')
-          $s.SetSocketOption('Socket','ReuseAddress',1)
-          $r = "$(whoami) "
-          try { $s.Bind((New-Object Net.IPEndPoint([Net.IPAddress]::Any,47800))); $r += 'udp ok ' } catch { $r += "udp FAIL $($_.Exception.InnerException.SocketErrorCode) " }
-          $t = New-Object Net.Sockets.Socket('InterNetwork','Stream','Tcp'); $t.ExclusiveAddressUse = $true
-          try { $t.Bind((New-Object Net.IPEndPoint([Net.IPAddress]::Any,47801))); $t.Listen(5); $r += 'tcp ok' } catch { $r += "tcp FAIL $($_.Exception.InnerException.SocketErrorCode)" }
-          $r | Out-File $Out
-          Start-Sleep 25
-          '@ | Out-File $dir\p.ps1
-          $c = New-Object PSCredential('kid', (ConvertTo-SecureString $pw -AsPlainText -Force))
-          Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $dir\p.ps1 -Out $dir\a.txt" -WorkingDirectory $dir
-          Start-Sleep 5
-          Start-Process powershell.exe -Credential $c -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $dir\p.ps1 -Out $dir\b.txt" -WorkingDirectory $dir
-          Start-Sleep 12
-          gc $dir\a.txt, $dir\b.txt
+          ./tool/ci/run_windows_install_test.ps1 -OldSetup $env:RUNNER_TEMP\old\PopaYap-windows-setup.exe -Setup $pwd\PopaYap-windows-setup.exe -CleanupScript $env:RUNNER_TEMP\cleanup.ps1

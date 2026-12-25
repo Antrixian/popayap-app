@@ -193,7 +193,7 @@ jobs:
           $old = Join-Path $env:RUNNER_TEMP 'v145'
           gh release download v1.4.5 -R $env:GITHUB_REPOSITORY -p PopaYap-windows-setup.exe -D $old
           if ($LASTEXITCODE -ne 0) { throw 'could not download 1.4.5' }
-          ./tool/ci/test_windows_install.ps1 -OldSetup (Join-Path $old 'PopaYap-windows-setup.exe') -Setup (Resolve-Path PopaYap-windows-setup.exe)
+          ./tool/ci/run_windows_install_test.ps1 -OldSetup (Join-Path $old 'PopaYap-windows-setup.exe') -Setup (Resolve-Path PopaYap-windows-setup.exe)
       # The app starts setup, waits until Windows gave permission, then
       # quits. Setup must finish after the process that started it ended.
       - name: Test how the app starts the installer
