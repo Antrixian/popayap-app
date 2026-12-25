@@ -2,9 +2,13 @@
 ; CI builds it with:
 ;   ISCC /DAppVersion=1.1.0 /DSourceDir=<Release folder> /DOutDir=<dir> installer\popayap.iss
 ;
-; Installs for the current user only (no admin rights), into
-; %LOCALAPPDATA%\Programs\PopaYap, so the in-app updater can replace files.
-; Chats and settings live in %APPDATA%\PopaYap and are not touched.
+; Installs once for all Windows accounts, into C:\Program Files\PopaYap.
+; Windows asks for an administrator (UAC) at each install and update.
+; Chats and settings live in each account's %APPDATA%\PopaYap and are not
+; touched, so each account is its own PopaYap user.
+; Up to 1.4.5 PopaYap installed per account, into
+; %LOCALAPPDATA%\Programs\PopaYap. The app removes that old copy when it
+; first runs from the new place (lib/core/old_install.dart).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -23,11 +27,11 @@ AppVersion={#AppVersion}
 AppVerName=PopaYap {#AppVersion}
 AppPublisher=PopaYap
 AppPublisherURL=https://github.com/Antrixian/popayap-app
-DefaultDirName={localappdata}\Programs\PopaYap
+DefaultDirName={autopf}\PopaYap
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 OutputDir={#OutDir}
 OutputBaseFilename=PopaYap-windows-setup
 SetupIconFile=..\windows\runner\resources\app_icon.ico
@@ -56,12 +60,6 @@ Name: "{autodesktop}\PopaYap"; Filename: "{app}\popayap.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\popayap.exe"; Description: "Open PopaYap"; Flags: nowait postinstall skipifsilent
-
-[Registry]
-; Remove "start at login" and the notification registration on uninstall.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "PopaYap"; Flags: uninsdeletevalue dontcreatekey
-Root: HKCU; Subkey: "Software\Classes\AppUserModelId\PopaYap.PopaYap.Desktop"; Flags: uninsdeletekey dontcreatekey
-Root: HKCU; Subkey: "Software\Classes\CLSID\{{6f0b6a52-8c3e-4d4b-9a8e-2f6f1d6c7b10}"; Flags: uninsdeletekey dontcreatekey
 
 [Code]
 // In-app updates run this installer with /SILENT /UPDATE=1 and then quit
@@ -101,6 +99,43 @@ begin
   WaitForAppToQuit(10);
 end;
 
+// Another Windows account can be signed in at the same time (fast user
+// switching) and run PopaYap from the same folder. Setup cannot see its
+// mutex, and Windows does not let us replace files in use, so end all
+// copies. Chats are safe, and transfers continue later.
+procedure EndAppInAllAccounts;
+var
+  Code: Integer;
+begin
+  if not FileExists(ExpandConstant('{app}\popayap.exe')) then
+    Exit;
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM popayap.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Log(Format('Ended PopaYap in all accounts (taskkill %d)', [Code]));
+  if Code = 0 then
+    Sleep(1000);
+end;
+
+// Lets other computers reach PopaYap on private networks. Without this,
+// each new install place shows the Windows Firewall question again, and a
+// standard account cannot answer it.
+procedure RemoveFirewallRules;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name=all program="' + ExpandConstant('{app}\popayap.exe') + '"',
+       '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+procedure AddFirewallRule;
+var
+  Code: Integer;
+begin
+  RemoveFirewallRules;
+  Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall add rule name="PopaYap" dir=in action=allow profile=private,domain program="' + ExpandConstant('{app}\popayap.exe') + '"',
+       '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Log(Format('Firewall rule added (netsh %d)', [Code]));
+end;
+
 function AskUserToQuit(Action: String): Boolean;
 begin
   Result := True;
@@ -116,8 +151,15 @@ begin
 end;
 
 function InitializeSetup: Boolean;
+var
+  Ready: String;
 begin
   Result := True;
+  // Tells the app that the user allowed the update, so it can quit now.
+  // Before this, the app stays open (the user can still say No to Windows).
+  Ready := ExpandConstant('{param:READY|}');
+  if Ready <> '' then
+    SaveStringToFile(Ready, 'ready', False);
   if IsUpdate or WizardSilent then
   begin
     // A silent setup cannot ask, so it ends the app after 20 s.
@@ -129,6 +171,18 @@ begin
   end
   else
     Result := AskUserToQuit('install');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  EndAppInAllAccounts;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    AddFirewallRule;
 end;
 
 function InitializeUninstall: Boolean;
@@ -143,6 +197,34 @@ begin
     Result := AskUserToQuit('uninstall');
 end;
 
+// Removes "start at login" and the notification registration of every
+// account that is signed in. In other accounts a "start at login" entry
+// can stay; Windows ignores it because the file is gone.
+procedure RemoveAccountRegistration;
+var
+  Sids: TArrayOfString;
+  I: Integer;
+begin
+  if not RegGetSubkeyNames(HKEY_USERS, '', Sids) then
+    Exit;
+  for I := 0 to GetArrayLength(Sids) - 1 do
+  begin
+    RegDeleteValue(HKEY_USERS, Sids[I] + '\Software\Microsoft\Windows\CurrentVersion\Run', 'PopaYap');
+    RegDeleteKeyIncludingSubkeys(HKEY_USERS, Sids[I] + '\Software\Classes\AppUserModelId\PopaYap.PopaYap.Desktop');
+    RegDeleteKeyIncludingSubkeys(HKEY_USERS, Sids[I] + '\Software\Classes\CLSID\{6f0b6a52-8c3e-4d4b-9a8e-2f6f1d6c7b10}');
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    EndAppInAllAccounts;
+    RemoveFirewallRules;
+    RemoveAccountRegistration;
+  end;
+end;
+
 procedure DeinitializeSetup;
 var
   Exe: String;
@@ -153,11 +235,13 @@ begin
   try
     Exe := ExpandConstant('{app}\popayap.exe');
   except
-    Exe := ExpandConstant('{localappdata}\Programs\PopaYap\popayap.exe');
+    Exe := ExpandConstant('{autopf}\PopaYap\popayap.exe');
   end;
   if FileExists(Exe) and not CheckForMutexes(AppMutexName) then
   begin
     Log('Opening ' + Exe);
-    Exec(Exe, '', ExtractFileDir(Exe), SW_SHOWNORMAL, ewNoWait, Code);
+    // As the user who started the update, not as administrator (that can be
+    // another account, with other chats).
+    ExecAsOriginalUser(Exe, '', ExtractFileDir(Exe), SW_SHOWNORMAL, ewNoWait, Code);
   end;
 end;

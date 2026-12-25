@@ -1,0 +1,63 @@
+name: probe
+on:
+  push:
+    branches: ['claude/project-thread-o8il8r']
+jobs:
+  probe:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: facts
+        shell: pwsh
+        run: |
+          whoami; whoami /groups | findstr /i "Mandatory Admin"; (Get-Process -Id $PID).SessionId; query user
+          Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | fl EnableLUA,ConsentPrompt*,PromptOnSecureDesktop,FilterAdministratorToken
+      - name: build installer from the 1.4.5 files
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir $env:RUNNER_TEMP\old | Out-Null
+          gh release download v1.4.5 -R $env:GITHUB_REPOSITORY -p 'PopaYap-windows-*' -D $env:RUNNER_TEMP\old
+          Expand-Archive $env:RUNNER_TEMP\old\PopaYap-windows-x64.zip $env:RUNNER_TEMP\files
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /DAppVersion=1.4.6 "/DSourceDir=$env:RUNNER_TEMP\files" "/DOutDir=$env:GITHUB_WORKSPACE" installer/popayap.iss
+          if ($LASTEXITCODE) { throw 'ISCC' }
+          $t = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\PopaYap-windows-setup.exe"))
+          [regex]::Matches($t, 'requestedExecutionLevel[^>]*') | % Value
+      - name: limited token through a task
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\who.txt"
+          foreach ($lt in 'Interactive','S4U') {
+            Remove-Item $out -ea 0
+            $a = New-ScheduledTaskAction -Execute cmd.exe -Argument "/c whoami /groups > $out & query session >> $out"
+            $p = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType $lt -RunLevel Limited
+            Register-ScheduledTask -TaskName t1 -Action $a -Principal $p -Force | Out-Null
+            Start-ScheduledTask t1; Start-Sleep 6
+            "== $lt"; (Get-ScheduledTaskInfo t1).LastTaskResult
+            if (Test-Path $out) { gc $out | findstr /i "Mandatory Administrators active console" }
+          }
+      - name: UDP and TCP ports for two accounts
+        shell: pwsh
+        run: |
+          $pw = 'Pp1!' + [guid]::NewGuid().ToString('N').Substring(0,12)
+          net user kid $pw /add | Out-Null
+          $dir = 'C:\porttest'; mkdir $dir | Out-Null; icacls $dir /grant 'Users:(OI)(CI)F' | Out-Null
+          @'
+          param($Out)
+          $s = New-Object Net.Sockets.Socket('InterNetwork','Dgram','Udp')
+          $s.SetSocketOption('Socket','ReuseAddress',1)
+          $r = "$(whoami) "
+          try { $s.Bind((New-Object Net.IPEndPoint([Net.IPAddress]::Any,47800))); $r += 'udp ok ' } catch { $r += "udp FAIL $($_.Exception.InnerException.SocketErrorCode) " }
+          $t = New-Object Net.Sockets.Socket('InterNetwork','Stream','Tcp'); $t.ExclusiveAddressUse = $true
+          try { $t.Bind((New-Object Net.IPEndPoint([Net.IPAddress]::Any,47801))); $t.Listen(5); $r += 'tcp ok' } catch { $r += "tcp FAIL $($_.Exception.InnerException.SocketErrorCode)" }
+          $r | Out-File $Out
+          Start-Sleep 25
+          '@ | Out-File $dir\p.ps1
+          $c = New-Object PSCredential('kid', (ConvertTo-SecureString $pw -AsPlainText -Force))
+          Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $dir\p.ps1 -Out $dir\a.txt" -WorkingDirectory $dir
+          Start-Sleep 5
+          Start-Process powershell.exe -Credential $c -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $dir\p.ps1 -Out $dir\b.txt" -WorkingDirectory $dir
+          Start-Sleep 12
+          gc $dir\a.txt, $dir\b.txt

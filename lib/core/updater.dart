@@ -169,7 +169,9 @@ class Updater {
         return 'Move PopaYap.app to the Applications folder, open it from there, then try again.';
       }
       if (!await _writable(p.dirname(bundle))) return 'PopaYap cannot write to ${p.dirname(bundle)}.';
-    } else if (!await _writable(p.dirname(exe))) {
+    } else if (!installedWithSetup && !await _writable(p.dirname(exe))) {
+      // (An installed copy is in Program Files. Its installer asks Windows
+      // for permission, so the app itself needs no write access.)
       return 'PopaYap cannot write to its folder ${p.dirname(exe)}. Move the PopaYap folder to your user folder.';
     }
     return null;
@@ -245,7 +247,8 @@ class Updater {
   /// Starts the installer (Windows, installed copy) or the install script
   /// (zip copy, macOS). It waits until this app quits, replaces the app
   /// files, and opens PopaYap again. The caller must quit the app right
-  /// after this returns.
+  /// after this returns. If the user does not allow the installer, this
+  /// throws and the app keeps running.
   static Future<void> startInstall(File zip) async {
     final work = await Directory.systemTemp.createTemp('popayap_install_');
     if (Platform.isWindows && p.basename(zip.path) == windowsSetupAsset) {
@@ -253,13 +256,28 @@ class Updater {
       // replaces the files and opens PopaYap again. /SILENT shows only a
       // progress window. Its own log goes to %TEMP%\popayap_setup.log.
       await _logWindows('starting installer ${zip.path}');
-      await Process.start(zip.path, [
+      final ready = File(p.join(work.path, 'ready'));
+      final setup = await Process.start(zip.path, [
         '/SILENT',
         '/SUPPRESSMSGBOXES',
         '/NORESTART',
         '/UPDATE=1',
+        '/READY=${ready.path}',
         '/LOG=${p.join(Directory.systemTemp.path, 'popayap_setup.log')}',
-      ], mode: ProcessStartMode.detached);
+      ]);
+      // PopaYap is installed for all accounts, so Windows asks for an
+      // administrator first. Setup writes the ready file after a Yes. After
+      // a No it ends, and PopaYap must stay open.
+      var ended = false;
+      unawaited(setup.exitCode.then((_) => ended = true));
+      while (!await ready.exists()) {
+        if (ended && !await ready.exists()) {
+          await _logWindows('installer ended before it started to install');
+          throw UpdateException('The update was not installed, because Windows did not get permission. '
+              'Try again and select Yes when Windows asks.');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
     } else if (Platform.isWindows) {
       final script = File(p.join(work.path, 'update.ps1'));
       await script.writeAsString(windowsScript);

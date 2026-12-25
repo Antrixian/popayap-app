@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 // ignore: deprecated_member_use
@@ -9,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'core/engine.dart';
 import 'core/key_vault.dart';
 import 'core/node.dart' show defaultHttpPort;
+import 'core/old_install.dart';
 import 'ui/app_state.dart';
 import 'ui/autostart.dart';
 import 'ui/desktop_shell.dart';
@@ -113,6 +115,8 @@ Future<void> main(List<String> args) async {
       await Autostart.refresh();
     }
   }
+  // After "start at login" points at this copy.
+  unawaited(OldInstall.removeIfReplaced());
 
   engine.onPairRequest = (r) async {
     // The window may be hidden in the tray. Pairing needs the user.
