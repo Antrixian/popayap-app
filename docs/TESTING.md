@@ -55,6 +55,10 @@ Do the tests in this order. Write down which step fails and what the screen show
 | 26 | Hide the window. From the other computer, send a text. | The tray / menu-bar icon shows a dot, and its tooltip says "1 unread". Open the chat: the dot goes away. |
 | 27 | Open a chat with messages from more than one day. | A line with "Today", "Yesterday" or the date shows above each day. |
 | 28 | In a chat, press Ctrl+F (Windows) or Cmd+F (Mac) and type a word. | Only the messages and file names with that word show, with the word marked. Esc closes the search. |
+| 29 | Windows: update from 1.4.5 in the account that has PopaYap. Select "Yes" when Windows asks. | PopaYap opens again with the same chats and contacts. "Apps" lists PopaYap once. |
+| 30 | Sign in to another Windows account. Open PopaYap from the Start menu. | It asks for a name, and has no contacts. After pairing, both accounts show as separate contacts on the Mac. |
+| 31 | Stay signed in to both Windows accounts (switch user). From the Mac, send a text to each. | Both texts arrive in the right account. |
+| 32 | Windows: start an update and select "No" when Windows asks. | PopaYap stays open and says that the update was not installed. |
 
 ## 4. If the computers do not find each other
 

@@ -20,6 +20,19 @@ jobs:
           if ($LASTEXITCODE) { throw 'ISCC' }
           $t = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\PopaYap-windows-setup.exe"))
           [regex]::Matches($t, 'requestedExecutionLevel[^>]*') | % Value
+      - name: tokens
+        shell: pwsh
+        run: |
+          whoami /user
+          $w = "$env:RUNNER_TEMP\who.txt"
+          $a = New-ScheduledTaskAction -Execute cmd.exe -Argument "/c whoami /groups > $w"
+          $p = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+          Register-ScheduledTask -TaskName t1 -Action $a -Principal $p -Force | Out-Null
+          Start-ScheduledTask t1; Start-Sleep 5
+          '== limited task'; gc $w | findstr /i "Mandatory Administrators"
+          del $w; runas /trustlevel:0x20000 "cmd /c whoami /groups > $w"; Start-Sleep 5
+          '== trustlevel'; gc $w | findstr /i "Label Administrators"
+          exit 0
       - name: install test
         shell: pwsh
         run: |
@@ -30,7 +43,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $pw = 'Pp1!' + [guid]::NewGuid().ToString('N').Substring(0,12)
+          $pw = 'Pp1!' + [guid]::NewGuid().ToString('N').Substring(0,9)
           net user kid $pw /add | Out-Null
           $dir = 'C:\porttest'; mkdir $dir | Out-Null; icacls $dir /grant 'Users:(OI)(CI)F' | Out-Null
           @'

@@ -72,6 +72,7 @@ try {
   Write-Host '--- 1.4.5 for one account'
   RunLimited "Start-Process '$OldSetup' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon' -Wait; Start-Process '$oldApp\popayap.exe' -WorkingDirectory '$oldApp'"
   WaitFor { AppIn $oldApp } 60 '1.4.5 runs from the account folder'
+  Check (-not [Tok]::Elevated((AppIn $oldApp | Select-Object -First 1).Handle)) '1.4.5 does not run as administrator'
   WaitFor { (Get-ItemProperty $runKey).PopaYap -like "*$oldApp*" } 60 '1.4.5 starts at sign-in'
   Check (Test-Path $desk) 'desktop shortcut of 1.4.5'
   Check (Test-Path $startUser) 'Start menu entry of 1.4.5'
@@ -131,6 +132,7 @@ try {
   Write-Host 'ALL OK'
 } catch {
   Write-Host "$_"
+  Get-ChildItem $work -Filter setup*.log | ForEach-Object { Write-Host "=== start of $($_.Name)"; Get-Content $_.FullName -TotalCount 30 | Write-Host }
   Get-Process popayap -ErrorAction SilentlyContinue | Format-Table Id, Path | Out-String | Write-Host
   Get-ChildItem $work, $env:TEMP -Include *.log, start_error.txt -Recurse -Depth 1 -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match 'setup|popayap|start_error' } |
