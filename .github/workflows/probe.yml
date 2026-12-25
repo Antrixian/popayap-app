@@ -7,11 +7,6 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - name: facts
-        shell: pwsh
-        run: |
-          whoami; whoami /groups | findstr /i "Mandatory Admin"; (Get-Process -Id $PID).SessionId; query user
-          Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | fl EnableLUA,ConsentPrompt*,PromptOnSecureDesktop,FilterAdministratorToken
       - name: build installer from the 1.4.5 files
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
@@ -25,20 +20,14 @@ jobs:
           if ($LASTEXITCODE) { throw 'ISCC' }
           $t = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\PopaYap-windows-setup.exe"))
           [regex]::Matches($t, 'requestedExecutionLevel[^>]*') | % Value
-      - name: limited token through a task
+      - name: install test
         shell: pwsh
         run: |
-          $out = "$env:RUNNER_TEMP\who.txt"
-          foreach ($lt in 'Interactive','S4U') {
-            Remove-Item $out -ea 0
-            $a = New-ScheduledTaskAction -Execute cmd.exe -Argument "/c whoami /groups > $out & query session >> $out"
-            $p = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType $lt -RunLevel Limited
-            Register-ScheduledTask -TaskName t1 -Action $a -Principal $p -Force | Out-Null
-            Start-ScheduledTask t1; Start-Sleep 6
-            "== $lt"; (Get-ScheduledTaskInfo t1).LastTaskResult
-            if (Test-Path $out) { gc $out | findstr /i "Mandatory Administrators active console" }
-          }
+          $null = (Get-Content lib/core/old_install.dart -Raw) -match "(?s)windowsScript = r'''(.*?)''';"
+          $Matches[1] | Out-File $env:RUNNER_TEMP\cleanup.ps1 -Encoding utf8
+          ./tool/ci/test_windows_install.ps1 -OldSetup $env:RUNNER_TEMP\old\PopaYap-windows-setup.exe -Setup $pwd\PopaYap-windows-setup.exe -CleanupScript $env:RUNNER_TEMP\cleanup.ps1
       - name: UDP and TCP ports for two accounts
+        if: always()
         shell: pwsh
         run: |
           $pw = 'Pp1!' + [guid]::NewGuid().ToString('N').Substring(0,12)
