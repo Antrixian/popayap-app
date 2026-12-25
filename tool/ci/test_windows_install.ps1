@@ -8,7 +8,7 @@ param(
   [Parameter(Mandatory)][string]$Setup,
   [Parameter(Mandatory)][string]$Work,
   # Setup holds files of an older app, which does not remove the old copy
-  # itself. Then this script runs the clean-up. For quick tests.
+  # itself. Then this script runs the clean-up.
   [string]$CleanupScript
 )
 $ErrorActionPreference = 'Stop'
