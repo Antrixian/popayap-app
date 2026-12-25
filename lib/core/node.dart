@@ -1084,8 +1084,14 @@ class Node {
 
       final peer = _authenticate(req);
       if (peer == null) return _json(req.response, 401, {'error': 'unauthorized'});
-      // A request from a peer proves it is online at this address.
-      _seen(peer.info.copyWith(host: req.connectionInfo?.remoteAddress.address));
+      // A request from a peer proves it is online at this address. Its port
+      // is not always the fixed one: two accounts on one computer can run
+      // PopaYap at the same time. (Up to 1.4.5 the header is missing.)
+      final from = int.tryParse(req.headers.value('x-py-port') ?? '');
+      _seen(peer.info.copyWith(
+        host: req.connectionInfo?.remoteAddress.address,
+        port: from != null && from > 0 && from < 65536 ? from : null,
+      ));
 
       switch ((req.method, path)) {
         case ('POST', '/v1/message'):
@@ -1442,6 +1448,7 @@ class Node {
     final nonce = _uuid.v4();
     req.headers
       ..set('x-py-from', id)
+      ..set('x-py-port', '$port')
       ..set('x-py-time', '$time')
       ..set('x-py-nonce', nonce)
       ..set('x-py-sig', identity.sign(utf8.encode(_signedString(method, pathAndQuery, serverId, time, nonce))));

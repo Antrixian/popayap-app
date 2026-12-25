@@ -36,9 +36,13 @@ PopaYap is free and is not signed with a paid developer certificate, so your com
 3. When macOS asks to find devices on the local network, select "Allow".
 
 **Windows**
-1. Run `PopaYap-windows-setup.exe`. If SmartScreen shows "Windows protected your PC", select "More info", then "Run anyway". It installs for your user only and adds PopaYap to the Start menu. No admin rights are needed.
+1. Run `PopaYap-windows-setup.exe`. If SmartScreen shows "Windows protected your PC", select "More info", then "Run anyway". Windows then asks for permission ("Unknown publisher"): select "Yes". A standard account needs the password of an administrator. PopaYap installs once for all accounts on the computer and is in the Start menu of each account. It also allows itself in Windows Firewall on private networks.
 2. Or, without installing: unzip `PopaYap-windows-x64.zip` into a folder in your user folder and double-click `popayap.exe`. Notification popups may not show for the zip version.
-3. When the firewall asks, allow access on **private** networks. Your Wi-Fi must be set to "Private" in Windows network settings.
+3. If the firewall asks (zip version), allow access on **private** networks. Your Wi-Fi must be set to "Private" in Windows network settings.
+
+**More than one Windows account on a computer**
+1. Each account is its own PopaYap user, with its own name, contacts and chats. Open PopaYap once in each account and pair it.
+2. An update in one account updates PopaYap for all accounts. If another account is signed in at that moment, its PopaYap closes. Open it again there.
 
 ## Use
 

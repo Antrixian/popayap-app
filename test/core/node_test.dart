@@ -477,6 +477,19 @@ void main() {
     await waitFor(() => mac.node.isOnline(win.node.id), timeout: const Duration(seconds: 10));
   });
 
+  test('presence: a peer that moved to another port is found', () async {
+    await pair(mac, win);
+    // Two Windows accounts can run PopaYap at the same time. The second
+    // one gets another port, and its requests must tell the Mac which one.
+    final p = win.node.selfInfo;
+    mac.node.store.updatePeerAddress(p.id, p.name, InternetAddress.loopbackIPv4.address, 1);
+    mac.node.debugForgetPresence();
+    win.node.debugForgetPresence();
+    await waitFor(() => mac.node.store.peer(p.id)!.info.port == win.node.port, timeout: const Duration(seconds: 10));
+    final sent = await mac.node.sendText(p.id, 'to the new port');
+    expect(sent.status, MessageStatus.sent);
+  });
+
   test('presence: the server opens again after it fails', () async {
     await pair(mac, win);
     // Seen in 1.4.4: the Mac app stopped listening and both sides showed

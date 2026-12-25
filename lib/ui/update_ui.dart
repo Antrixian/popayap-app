@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -80,7 +82,10 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           _total = t;
         }),
       );
-      setState(() => _step = 'Installing. PopaYap closes and opens again...');
+      setState(() => _step = Updater.installedWithSetup
+          ? 'Windows asks for permission: select Yes. If you see no question, click the flashing '
+                'shield in the taskbar. PopaYap then closes and opens again.'
+          : 'Installing. PopaYap closes and opens again...');
       await Updater.startInstall(zip);
       await widget.state.quitApp?.call();
     } catch (e) {
@@ -106,7 +111,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           children: [
             Text(
               'You have version $appVersion. Chats, contacts and settings stay. '
-              'Transfers that are running continue after the restart.',
+              'Transfers that are running continue after the restart.'
+              '${Platform.isWindows && Updater.installedWithSetup ? ' The update is for all accounts on this computer. '
+                        'PopaYap closes in other accounts that are signed in, until they open it again.' : ''}',
             ),
             if (r.notes.isNotEmpty) ...[
               const SizedBox(height: 12),

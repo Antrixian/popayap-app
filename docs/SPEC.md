@@ -103,7 +103,10 @@ PopaYap is a free desktop app for families and small groups. It sends direct mes
 
 ## 9. Installation and OS issues
 
-1. Windows: installer (MSIX or Inno Setup). The first start shows a Windows Firewall prompt. The user must allow "Private networks". Without a code-signing certificate, Windows SmartScreen shows a warning on first install.
+1. Windows: Inno Setup installer, one install for all Windows accounts in Program Files (since 1.4.6; before, one install per account). Setup and each update need an administrator (UAC prompt). Setup adds a firewall rule for private networks. The first start in each account removes that account's old copy. Each account has its own data in %APPDATA%, so each account is its own device for contacts.
+   1. Two signed-in accounts can run PopaYap at the same time. The first uses port 47801, the second any free port. Announces and each signed request (header `x-py-port`) tell the other device the port.
+   2. An update ends PopaYap in all signed-in accounts, because Windows does not let setup replace files in use.
+   3. Without a code-signing certificate, Windows SmartScreen shows a warning on first install.
 2. macOS: DMG. Without an Apple Developer account (about USD 99 per year), Gatekeeper blocks the first start. The user opens it with right-click, "Open". macOS also asks for "Local Network" permission.
 3. The router must allow devices to talk to each other. "Client isolation" or a guest network blocks the app.
 
