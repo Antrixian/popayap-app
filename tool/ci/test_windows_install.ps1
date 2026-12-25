@@ -30,6 +30,7 @@ function WaitFor([scriptblock]$cond, [int]$seconds, $what) {
   }
   Write-Host "ok: $what ($([int]$t.Elapsed.TotalSeconds) s)"
 }
+function StartEntry { (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).PopaYap }
 function AppIn($dir) { Get-Process popayap -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" } }
 
 Add-Type -TypeDefinition @'
@@ -60,7 +61,7 @@ try {
   Start-Process $OldSetup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon' -Wait
   Start-Process "$oldApp\popayap.exe" -WorkingDirectory $oldApp
   WaitFor { AppIn $oldApp } 60 '1.4.5 runs from the account folder'
-  WaitFor { (Get-ItemProperty $runKey).PopaYap -like "*$oldApp*" } 60 '1.4.5 starts at sign-in'
+  WaitFor { (StartEntry) -like "*$oldApp*" } 60 '1.4.5 starts at sign-in'
   Check (Test-Path $desk) 'desktop shortcut of 1.4.5'
   Check (Test-Path $startUser) 'Start menu entry of 1.4.5'
   Start-Sleep -Seconds 3
@@ -82,7 +83,7 @@ try {
   Check (Test-Path "HKLM:\$uninst") 'listed in Apps for all accounts'
   $fw = netsh advfirewall firewall show rule name=PopaYap verbose | Out-String
   Check ($fw -match [regex]::Escape("$newApp\popayap.exe") -and $fw -match 'Allow') 'firewall rule'
-  WaitFor { (Get-ItemProperty $runKey).PopaYap -like "*$newApp*" } 60 'start at sign-in uses the new copy'
+  WaitFor { (StartEntry) -like "*$newApp*" } 60 'start at sign-in uses the new copy'
   if ($CleanupScript) {
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File $CleanupScript -Old $oldApp -Exe "$newApp\popayap.exe"
   }
@@ -115,7 +116,7 @@ try {
   Write-Host '--- uninstall'
   Start-Process (Join-Path $newApp 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
   WaitFor { -not (Test-Path "$newApp\popayap.exe") } 60 'app removed'
-  Check (-not (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).PopaYap) 'start at sign-in removed'
+  Check (-not (StartEntry)) 'start at sign-in removed'
   Check (-not (Test-Path $startAll)) 'Start menu entry removed'
   Check ((netsh advfirewall firewall show rule name=PopaYap | Out-String) -notmatch 'Allow') 'firewall rule removed'
   Check (Test-Path $data) 'chats and settings kept'
